@@ -1,5 +1,6 @@
-import { LogoMark, PhoneIcon, MailIcon } from "./Icons.jsx";
+import { LogoMark, PhoneIcon, MailIcon, ChatIcon } from "./Icons.jsx";
 import { Link } from "../lib/router.jsx";
+import { ASSISTANT_URL, EXTERNAL_LINK_PROPS } from "../lib/links.js";
 
 const DEMO_TAG = "class demo";
 
@@ -50,13 +51,29 @@ export function Header({ navigate, path, company }) {
           ))}
         </nav>
 
-        <a
-          href={`tel:${(company?.phone || "").replace(/\s/g, "")}`}
-          className="ml-auto inline-flex items-center gap-2 rounded-xl border border-gold-500/40 bg-gold-500/10 px-3 py-2 text-xs font-semibold text-gold-300 transition hover:bg-gold-500/15 sm:ml-0"
-        >
-          <PhoneIcon className="h-4 w-4" />
-          <span className="hidden lg:inline">{company?.phone || "Call us"}</span>
-        </a>
+        <div className="ml-auto flex items-center gap-2 sm:ml-0">
+          <a
+            href={ASSISTANT_URL}
+            {...EXTERNAL_LINK_PROPS}
+            className="inline-flex items-center gap-2 rounded-xl bg-gold-500 px-3 py-2 text-xs font-semibold text-ink-950 transition hover:bg-gold-400 sm:px-3.5"
+            aria-label="Talk to our AI assistant (opens in a new tab)"
+            title="Talk to our AI assistant"
+          >
+            <ChatIcon className="h-4 w-4" />
+            {/* Icon-only on small screens: the nav row already scrolls, so a labelled
+                button there would sit off-screen. */}
+            <span className="hidden sm:inline">Talk to our AI assistant</span>
+          </a>
+
+          <a
+            href={`tel:${(company?.phone || "").replace(/\s/g, "")}`}
+            aria-label={`Call ${company?.phone || "us"}`}
+            className="inline-flex items-center gap-2 rounded-xl border border-gold-500/40 bg-gold-500/10 px-3 py-2 text-xs font-semibold text-gold-300 transition hover:bg-gold-500/15"
+          >
+            <PhoneIcon className="h-4 w-4" />
+            <span className="hidden lg:inline">{company?.phone || "Call us"}</span>
+          </a>
+        </div>
       </div>
 
       {/* Small screens get the nav on its own row — the header bar has no space for it. */}

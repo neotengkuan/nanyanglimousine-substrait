@@ -123,3 +123,10 @@ export const ShieldIcon = (p) => (
 export const ExternalIcon = (p) => (
   <Icon {...p} paths={<><path d="M14 5h5v5" /><path d="M19 5 11 13" /><path d="M18.4 14.2V18a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 18V6.8A1.6 1.6 0 0 1 5.6 5.2H9.4" /></>} />
 );
+
+export const ChatIcon = (p) => (
+  <Icon
+    {...p}
+    paths={<><path d="M20.5 11.6c0 3.9-3.8 7-8.5 7a9.9 9.9 0 0 1-2.6-.34L4.5 19.5l1.3-3.3a6.6 6.6 0 0 1-2.3-4.6c0-3.9 3.8-7 8.5-7s8.5 3.1 8.5 7Z" /><circle cx="9.4" cy="11.6" r=".6" fill="currentColor" /><circle cx="12" cy="11.6" r=".6" fill="currentColor" /><circle cx="14.6" cy="11.6" r=".6" fill="currentColor" /></>}
+  />
+);

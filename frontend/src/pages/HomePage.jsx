@@ -2,8 +2,9 @@ import { useState } from "react";
 import FleetCard from "../components/FleetCard.jsx";
 import BookingForm from "../components/BookingForm.jsx";
 import BookingSuccess from "../components/BookingSuccess.jsx";
-import { ArrowRightIcon, PlaneIcon, ClockIcon } from "../components/Icons.jsx";
+import { ArrowRightIcon, PlaneIcon, ClockIcon, ChatIcon } from "../components/Icons.jsx";
 import { Link } from "../lib/router.jsx";
+import { ASSISTANT_URL, EXTERNAL_LINK_PROPS } from "../lib/links.js";
 
 export default function HomePage({ fleet, policy, company, navigate }) {
   const [result, setResult] = useState(null);
@@ -43,6 +44,10 @@ export default function HomePage({ fleet, policy, company, navigate }) {
             <button type="button" onClick={() => navigate("/track")} className="btn-ghost">
               Track a booking
             </button>
+            <a href={ASSISTANT_URL} {...EXTERNAL_LINK_PROPS} className="btn-ghost">
+              <ChatIcon className="h-4 w-4" />
+              Talk to our AI assistant
+            </a>
           </div>
 
           <dl className="mt-12 grid max-w-lg grid-cols-3 gap-6 border-t border-ink-800 pt-7">
@@ -110,11 +115,24 @@ export default function HomePage({ fleet, policy, company, navigate }) {
       {/* Booking */}
       <section id="book" className="scroll-mt-20 border-t border-ink-800 bg-ink-900/40">
         <div className="mx-auto max-w-6xl px-5 py-14 sm:px-8">
-          <div className="mb-7">
-            <p className="eyebrow">Book</p>
-            <h2 className="display mt-2 text-2xl font-semibold text-bone-50 sm:text-3xl">
-              {result ? "You're all set" : "Request your car"}
-            </h2>
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="eyebrow">Book</p>
+              <h2 className="display mt-2 text-2xl font-semibold text-bone-50 sm:text-3xl">
+                {result ? "You're all set" : "Request your car"}
+              </h2>
+            </div>
+            <p className="max-w-xs text-sm text-bone-500">
+              Not sure which service or vehicle you need?{" "}
+              <a
+                href={ASSISTANT_URL}
+                {...EXTERNAL_LINK_PROPS}
+                className="inline-flex items-center gap-1 font-medium text-gold-300 underline decoration-gold-500/40 underline-offset-2 hover:text-gold-200"
+              >
+                <ChatIcon className="h-3.5 w-3.5" />
+                Talk to our AI assistant
+              </a>
+            </p>
           </div>
 
           {result ? (
