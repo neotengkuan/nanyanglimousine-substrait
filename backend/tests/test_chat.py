@@ -685,7 +685,7 @@ def test_memory_endpoint_masks_phone_numbers(monkeypatch):
     assert row["phone_masked"] == "•••• 7788"
     # The delete key is the primary key, deliberately present so a Delete button can
     # name its row; the masked display never shows it.
-    assert row["phone_key"] == "6591237788"
+    assert row["phone_key"] == "6591237788"   # canonical, ready to post back
     assert "91237788" not in row["phone_masked"]
     assert row["customer_name"] == "Wei Ming"
 

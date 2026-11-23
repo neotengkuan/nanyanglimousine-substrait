@@ -975,7 +975,9 @@ async def admin_customer_memory():
         rows=[
             CustomerMemoryRow(
                 phone_masked=_mask_phone(r["phone"]),
-                phone_key=re.sub(r"\D", "", r["phone"] or ""),
+                # Canonical key, so a Delete button posts back exactly what the row
+                # was stored under (legacy rows may lack the '+').
+                phone_key=chat._normalise_phone(r["phone"] or "").lstrip("+"),
                 customer_name=r["customer_name"],
                 usual_pickup=r["usual_pickup"],
                 preferred_vehicle=r["preferred_vehicle"],
