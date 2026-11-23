@@ -706,3 +706,35 @@ def test_memory_endpoint_requires_the_passcode():
     assert client.get("/api/admin/customer-memory").status_code == 401
     assert client.get("/api/admin/customer-memory",
                       headers={"X-Admin-Passcode": "wrong"}).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_consent_timestamp_matches_the_service_timezone(monkeypatch):
+    """consent_at must not be 8 hours behind the DB-written created_at.
+
+    Live data showed consent_at 07:04 with created_at 15:04 in the same row, because one
+    came from the container (UTC) and the other from the database (UTC+8).
+    """
+    from datetime import datetime, timedelta, timezone
+    captured = {}
+
+    async def fake_execute(sql, args=()):
+        captured["consent_at"] = args[4]
+        return 1
+
+    async def fake_fetch_one(sql, args=()):
+        return None
+
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+    monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "fetch_one", fake_fetch_one)
+
+    await chat.save_memory("+65 9555 1234", "Mei Ling", "3 Pickering Street", "mercedes_v_series")
+
+    written = captured["consent_at"]
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    singapore_now = datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None)
+
+    # Within a minute of Singapore time, and well clear of UTC.
+    assert abs((written - singapore_now).total_seconds()) < 60
+    assert abs((written - utc_now).total_seconds()) > 3600, "timestamp is still UTC"

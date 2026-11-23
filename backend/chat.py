@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import datetime, timedelta, timezone as dt_timezone
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -269,7 +270,10 @@ async def save_memory(
         raise ValueError("a phone number is required to save memory")
     if not db.is_ready():
         raise ChatUnavailable("memory storage is unavailable")
-    now = datetime.now().replace(microsecond=0)
+    # Match the database's clock. created_at/updated_at come from the DB, so writing
+    # consent_at from the container's UTC clock would put two times eight hours apart in
+    # the same row. The service timezone is Singapore (UTC+8).
+    now = datetime.now(dt_timezone(timedelta(hours=8))).replace(tzinfo=None, microsecond=0)
     await db.execute(
         """
         INSERT INTO customer_memory (phone, customer_name, usual_pickup, preferred_vehicle, consent_at)
