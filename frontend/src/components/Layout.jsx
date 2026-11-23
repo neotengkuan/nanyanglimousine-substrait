@@ -18,13 +18,20 @@ export function Header({ navigate, path, company }) {
   return (
     <header className="sticky top-0 z-30 border-b border-ink-800/90 bg-ink-950/85 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center gap-4 px-5 py-3 sm:px-8">
-        <Link to="/" navigate={navigate} className="flex items-center gap-2.5 text-gold-400">
-          <LogoMark className="h-9 w-9" />
-          <span className="leading-tight">
-            <span className="display block text-sm font-semibold tracking-wide text-bone-50">
-              {name} <span className="font-sans text-[10px] font-normal uppercase tracking-[0.14em] text-bone-500">({DEMO_TAG})</span>
+        <Link to="/" navigate={navigate} className="flex min-w-0 items-center gap-2.5 text-gold-400">
+          <LogoMark className="h-9 w-9 shrink-0" />
+          <span className="min-w-0 leading-tight">
+            <span className="flex flex-wrap items-baseline gap-x-1.5">
+              <span className="display truncate text-sm font-semibold tracking-wide text-bone-50">
+                {name}
+              </span>
+              <span className="shrink-0 rounded border border-ink-700 px-1 py-px text-[9px] font-semibold uppercase tracking-[0.12em] text-bone-400">
+                {DEMO_TAG}
+              </span>
             </span>
-            <span className="block text-[10px] uppercase tracking-[0.2em] text-bone-500">Chauffeured hire</span>
+            <span className="block text-[10px] uppercase tracking-[0.2em] text-bone-500">
+              Chauffeured hire
+            </span>
           </span>
         </Link>
 
@@ -80,8 +87,11 @@ export function Footer({ navigate, company }) {
         <div className="flex items-start gap-2.5 text-gold-500/80">
           <LogoMark className="h-8 w-8 shrink-0" />
           <div>
-            <p className="display text-sm font-semibold text-bone-200">
-              {name} <span className="font-sans text-[10px] font-normal uppercase tracking-[0.14em] text-bone-500">({DEMO_TAG})</span>
+            <p className="flex flex-wrap items-baseline gap-x-1.5">
+              <span className="display text-sm font-semibold text-bone-200">{name}</span>
+              <span className="rounded border border-ink-700 px-1 py-px text-[9px] font-semibold uppercase tracking-[0.12em] text-bone-400">
+                {DEMO_TAG}
+              </span>
             </p>
             <p className="mt-0.5 text-xs text-bone-500">
               {company?.legal_name ?? ""}

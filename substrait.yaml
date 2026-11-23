@@ -1,7 +1,10 @@
 description: >
-  Booking and dispatch for a chauffeured limousine company. Customers browse the
-  fleet, get an instant fare estimate and request a car; the operator assigns
-  drivers and moves each trip through confirmation, pickup and completion.
+  Booking and dispatch for a chauffeured car service in Singapore, as a class
+  demonstration build. Customers pick a service (point-to-point, airport arrival or
+  departure, hourly charter), see a fare estimate built from the company's published
+  rates and surcharges, request a booking, and track it by reference; the operator
+  confirms trips and assigns chauffeurs on a passcode-gated dispatch board. A sourced
+  cross-border page explains the licensing rules for Singapore–Malaysia trips.
 
 database: oceanbase
 # Skill/plugin version this app was last deployed with — stamped by

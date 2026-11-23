@@ -10,8 +10,8 @@ export default function HomePage({ fleet, policy, company, navigate }) {
 
   const stats = [
     { value: company?.hours ?? "24 hours", label: "Operating hours" },
-    { value: `${fleet.vehicles.length}`, label: "Vehicle classes" },
-    { value: `S$${fleet.minimum_hours}`, label: "Hourly minimum (hours)" },
+    { value: `${fleet.vehicles.length}`, label: "Vehicles" },
+    { value: `${fleet.minimum_hours} hrs`, label: "Minimum hourly booking" },
   ];
 
   return (

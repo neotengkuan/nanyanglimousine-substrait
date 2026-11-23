@@ -1,656 +1,526 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Nanyang Limousine",
-    "version": "1.0.0",
-    "description": "Booking and dispatch API for a chauffeured limousine company. Public endpoints let a customer browse the fleet, get an hourly fare estimate, request a booking and track it by reference. The /api/admin endpoints are the operator's dispatch board and require the X-Admin-Passcode header."
+    "title": "Nanyang Limousine (class demo)",
+    "description": "Premium chauffeur and limousine service in Singapore, available 24 hours for airport transfers, point-to-point transfers, hourly charter, and Singapore\u2013Malaysia cross-border trips.",
+    "version": "2.0.0"
   },
-  "servers": [
-    {
-      "url": "/",
-      "description": "Same origin — the platform ingress routes /api to this backend."
-    }
-  ],
-  "tags": [
-    {
-      "name": "public",
-      "description": "Customer-facing endpoints. No authentication."
-    },
-    {
-      "name": "admin",
-      "description": "Operator dispatch board. Every operation requires the X-Admin-Passcode header."
-    }
-  ],
   "paths": {
     "/health": {
       "get": {
-        "tags": ["public"],
-        "summary": "Readiness probe used by the platform.",
-        "operationId": "health",
+        "summary": "Health",
+        "operationId": "health_health_get",
         "responses": {
           "200": {
-            "description": "The service is up.",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Health" }
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
               }
             }
           }
-        }
+        },
+        "tags": [
+          "public"
+        ]
       }
     },
     "/api/me": {
       "get": {
-        "tags": ["public"],
-        "summary": "Report the signed-in user's identity as injected by the platform's auth proxy.",
-        "description": "Returns nulls when the request is anonymous (Google SSO off, a public path, or local development).",
-        "operationId": "me",
+        "summary": "Me",
+        "operationId": "me_api_me_get",
         "responses": {
           "200": {
-            "description": "Identity, or nulls when anonymous.",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Me" }
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
               }
             }
           }
-        }
+        },
+        "tags": [
+          "public"
+        ]
       }
     },
     "/api/company": {
       "get": {
-        "tags": ["public"],
-        "summary": "Return the company's display name and contact details for the site header, footer and confirmation page.",
-        "operationId": "company",
+        "summary": "Company",
+        "operationId": "company_api_company_get",
         "responses": {
           "200": {
-            "description": "Company details.",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/CompanyInfo" }
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyOut"
+                }
               }
             }
           }
-        }
+        },
+        "tags": [
+          "public"
+        ]
       }
     },
     "/api/fleet": {
       "get": {
-        "tags": ["public"],
-        "summary": "List the bookable vehicle classes with their rates and the fare rules the quote endpoint applies.",
-        "operationId": "fleet",
+        "summary": "Fleet",
+        "operationId": "fleet_api_fleet_get",
         "responses": {
           "200": {
-            "description": "The fleet and the current surcharge parameters.",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/FleetOut" }
+                "schema": {
+                  "$ref": "#/components/schemas/FleetOut"
+                }
               }
             }
           }
-        }
+        },
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/policy": {
+      "get": {
+        "summary": "Policy",
+        "operationId": "policy_api_policy_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyOut"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/cross-border": {
+      "get": {
+        "summary": "Cross Border",
+        "operationId": "cross_border_api_cross_border_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrossBorderOut"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "public"
+        ]
       }
     },
     "/api/quote": {
       "post": {
-        "tags": ["public"],
-        "summary": "Price a chauffeured hire for a vehicle, a number of hours and a pickup time.",
-        "description": "Priced by the hour: hourly rate x hours, plus a flat airport meet-and-greet surcharge, plus a night percentage for pickups between 00:00 and 06:00. The pickup time is local wall-clock at the pickup point.",
-        "operationId": "quote",
+        "summary": "Quote Route",
+        "operationId": "quote_route_api_quote_post",
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/QuoteIn" }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The itemised estimate.",
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/QuoteOut" }
+              "schema": {
+                "$ref": "#/components/schemas/QuoteIn"
               }
             }
           },
-          "404": { "$ref": "#/components/responses/UnknownVehicle" },
-          "422": {
-            "description": "The requested hours are below the vehicle class minimum, or the body failed validation.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ValidationError" }
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
-        }
+        },
+        "tags": [
+          "public"
+        ]
       }
     },
     "/api/bookings": {
       "post": {
-        "tags": ["public"],
-        "summary": "Create a booking request and return the reference the customer uses to track it.",
-        "description": "The fare is quoted and stored with the booking at creation time. The booking starts in the pending status and waits for the operator to confirm it.",
-        "operationId": "createBooking",
+        "summary": "Create Booking",
+        "operationId": "create_booking_api_bookings_post",
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/BookingIn" }
+              "schema": {
+                "$ref": "#/components/schemas/BookingIn"
+              }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "201": {
-            "description": "The booking was created.",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/BookingCreated" }
+                "schema": {
+                  "$ref": "#/components/schemas/BookingCreated"
+                }
               }
             }
           },
-          "404": { "$ref": "#/components/responses/UnknownVehicle" },
           "422": {
-            "description": "The hours are below the class minimum, the passengers exceed the vehicle's seats, the pickup time has already passed, or the body failed validation.",
+            "description": "Validation Error",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ValidationError" }
-              }
-            }
-          },
-          "503": {
-            "description": "Bookings are temporarily unavailable, or the booking could not be saved.",
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/Error" }
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
-        }
+        },
+        "tags": [
+          "public"
+        ]
       }
     },
     "/api/bookings/{reference}": {
       "get": {
-        "tags": ["public"],
-        "summary": "Look a booking up by its reference for the customer's tracking page.",
-        "description": "The reference is the only credential, so the response carries the trip but never the customer's name, email, phone or the operator's notes.",
-        "operationId": "getBooking",
+        "summary": "Get Booking",
+        "operationId": "get_booking_api_bookings__reference__get",
         "parameters": [
           {
             "name": "reference",
             "in": "path",
             "required": true,
-            "description": "Booking reference, e.g. NL-7K2QMX. Case-insensitive.",
-            "schema": { "type": "string", "example": "NL-7K2QMX" }
+            "schema": {
+              "type": "string",
+              "title": "Reference"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The booking as the customer sees it.",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/PublicBooking" }
+                "schema": {
+                  "$ref": "#/components/schemas/PublicBooking"
+                }
               }
             }
           },
-          "404": {
-            "description": "No booking with that reference.",
+          "422": {
+            "description": "Validation Error",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Error" }
-              }
-            }
-          },
-          "503": {
-            "description": "Bookings are temporarily unavailable.",
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/Error" }
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
-        }
+        },
+        "tags": [
+          "public"
+        ]
       }
     },
     "/api/admin/stats": {
       "get": {
-        "tags": ["admin"],
-        "summary": "Counters for the dispatch board's headline tiles.",
-        "description": "Bookings by status, plus the number and value of non-cancelled pickups scheduled for today in the service timezone (UTC+8).",
-        "operationId": "adminStats",
-        "parameters": [{ "$ref": "#/components/parameters/AdminPasscode" }],
+        "summary": "Admin Stats",
+        "operationId": "admin_stats_api_admin_stats_get",
+        "parameters": [
+          {
+            "name": "x-admin-passcode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Passcode"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Current counters.",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/AdminStats" }
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStats"
+                }
               }
             }
           },
-          "401": { "$ref": "#/components/responses/IncorrectPasscode" },
-          "503": { "$ref": "#/components/responses/BoardOrDbUnavailable" }
-        }
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "admin"
+        ]
       }
     },
     "/api/admin/bookings": {
       "get": {
-        "tags": ["admin"],
-        "summary": "List bookings for the dispatch board, optionally filtered to one status.",
-        "operationId": "adminBookings",
+        "summary": "Admin Bookings",
+        "operationId": "admin_bookings_api_admin_bookings_get",
         "parameters": [
-          { "$ref": "#/components/parameters/AdminPasscode" },
           {
             "name": "status",
             "in": "query",
             "required": false,
-            "description": "Restrict to one workflow status. Omit, or pass 'all', for every booking.",
-            "schema": { "$ref": "#/components/schemas/BookingStatus" }
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
           },
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Maximum rows to return, clamped to 1-500.",
-            "schema": { "type": "integer", "default": 200, "minimum": 1, "maximum": 500 }
+            "schema": {
+              "type": "integer",
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "x-admin-passcode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Passcode"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Matching bookings, soonest pickup first when filtered by status.",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/BookingList" }
+                "schema": {
+                  "$ref": "#/components/schemas/BookingList"
+                }
               }
             }
           },
-          "401": { "$ref": "#/components/responses/IncorrectPasscode" },
           "422": {
-            "description": "Unknown status value.",
+            "description": "Validation Error",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ValidationError" }
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
-          },
-          "503": { "$ref": "#/components/responses/BoardOrDbUnavailable" }
-        }
+          }
+        },
+        "tags": [
+          "admin"
+        ]
       }
     },
     "/api/admin/bookings/{booking_id}": {
       "patch": {
-        "tags": ["admin"],
-        "summary": "Advance a booking's status and/or assign a chauffeur or an internal note.",
-        "description": "All fields are optional but at least one must be supplied. Setting driver_name or admin_notes to an empty string clears the value.",
-        "operationId": "adminUpdateBooking",
+        "summary": "Admin Update Booking",
+        "operationId": "admin_update_booking_api_admin_bookings__booking_id__patch",
         "parameters": [
           {
             "name": "booking_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "integer" }
+            "schema": {
+              "type": "integer",
+              "title": "Booking Id"
+            }
           },
-          { "$ref": "#/components/parameters/AdminPasscode" }
+          {
+            "name": "x-admin-passcode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Passcode"
+            }
+          }
         ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/StatusUpdate" }
+              "schema": {
+                "$ref": "#/components/schemas/StatusUpdate"
+              }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "The updated booking, including the customer's contact details.",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Booking" }
-              }
-            }
-          },
-          "401": { "$ref": "#/components/responses/IncorrectPasscode" },
-          "404": {
-            "description": "No booking with that id.",
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/Error" }
+                "schema": {
+                  "$ref": "#/components/schemas/Booking"
+                }
               }
             }
           },
           "422": {
-            "description": "Unknown status value, or no fields to update.",
+            "description": "Validation Error",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ValidationError" }
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
-          },
-          "503": { "$ref": "#/components/responses/BoardOrDbUnavailable" }
-        }
+          }
+        },
+        "tags": [
+          "admin"
+        ]
       }
     },
     "/api/admin/verify": {
       "post": {
-        "tags": ["admin"],
-        "summary": "Check that a passcode is valid, for the dispatch board's unlock screen.",
-        "operationId": "adminVerify",
-        "parameters": [{ "$ref": "#/components/parameters/AdminPasscode" }],
+        "summary": "Admin Verify",
+        "description": "Cheap endpoint the dispatch board calls to check the passcode.",
+        "operationId": "admin_verify_api_admin_verify_post",
+        "parameters": [
+          {
+            "name": "x-admin-passcode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Passcode"
+            }
+          }
+        ],
         "responses": {
-          "204": { "description": "The passcode is valid." },
-          "401": { "$ref": "#/components/responses/IncorrectPasscode" },
-          "503": {
-            "description": "No ADMIN_PASSCODE has been configured on the app, so the dispatch board is closed.",
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Error" }
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
-        }
+        },
+        "tags": [
+          "admin"
+        ]
       }
     }
   },
   "components": {
-    "parameters": {
-      "AdminPasscode": {
-        "name": "X-Admin-Passcode",
-        "in": "header",
-        "required": true,
-        "description": "The operator passcode configured as ADMIN_PASSCODE on the app.",
-        "schema": { "type": "string" }
-      }
-    },
-    "responses": {
-      "UnknownVehicle": {
-        "description": "Unknown vehicle class.",
-        "content": {
-          "application/json": {
-            "schema": { "$ref": "#/components/schemas/Error" }
-          }
-        }
-      },
-      "IncorrectPasscode": {
-        "description": "The passcode was missing or wrong.",
-        "content": {
-          "application/json": {
-            "schema": { "$ref": "#/components/schemas/Error" }
-          }
-        }
-      },
-      "BoardOrDbUnavailable": {
-        "description": "The dispatch board is not configured on this app, or the database is unavailable.",
-        "content": {
-          "application/json": {
-            "schema": { "$ref": "#/components/schemas/Error" }
-          }
-        }
-      }
-    },
     "schemas": {
-      "Health": {
-        "type": "object",
-        "required": ["status"],
-        "properties": {
-          "status": { "type": "string", "example": "ok" }
-        }
-      },
-      "Me": {
-        "type": "object",
-        "properties": {
-          "email": {
-            "type": "string",
-            "nullable": true,
-            "description": "The signed-in user's email, or null when anonymous."
-          },
-          "user": {
-            "type": "string",
-            "nullable": true,
-            "description": "The identity provider's opaque user id, or null when anonymous."
-          }
-        }
-      },
-      "CompanyInfo": {
-        "type": "object",
-        "required": ["name", "phone", "email", "currency"],
-        "properties": {
-          "name": { "type": "string", "example": "Nanyang Limousine" },
-          "phone": { "type": "string", "example": "+65 6100 0000" },
-          "email": { "type": "string", "format": "email", "example": "bookings@example.com" },
-          "currency": { "type": "string", "example": "SGD" }
-        }
-      },
-      "Vehicle": {
-        "type": "object",
-        "required": [
-          "code",
-          "name",
-          "model_hint",
-          "seats",
-          "luggage",
-          "hourly_rate_cents",
-          "min_hours",
-          "highlights"
-        ],
-        "properties": {
-          "code": { "type": "string", "example": "executive", "description": "Stable identifier used by the quote and booking endpoints." },
-          "name": { "type": "string", "example": "Executive Sedan" },
-          "model_hint": { "type": "string", "example": "Mercedes-Benz E-Class or similar" },
-          "seats": { "type": "integer", "example": 3 },
-          "luggage": { "type": "integer", "example": 2 },
-          "hourly_rate_cents": { "type": "integer", "example": 9500 },
-          "min_hours": { "type": "number", "example": 3.0 },
-          "highlights": { "type": "array", "items": { "type": "string" } }
-        }
-      },
-      "FleetOut": {
-        "type": "object",
-        "required": ["vehicles", "currency", "airport_surcharge_cents", "night_surcharge_pct"],
-        "properties": {
-          "vehicles": { "type": "array", "items": { "$ref": "#/components/schemas/Vehicle" } },
-          "currency": { "type": "string", "example": "SGD" },
-          "airport_surcharge_cents": { "type": "integer", "example": 3000 },
-          "night_surcharge_pct": { "type": "integer", "example": 15 }
-        }
-      },
-      "QuoteIn": {
-        "type": "object",
-        "required": ["vehicle_code", "hours", "pickup_at"],
-        "properties": {
-          "vehicle_code": { "type": "string", "example": "executive" },
-          "hours": { "type": "number", "minimum": 0.5, "maximum": 24, "example": 4 },
-          "pickup_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Local wall-clock pickup time at the pickup point.",
-            "example": "2026-12-01T19:30:00"
-          },
-          "airport_pickup": { "type": "boolean", "default": false }
-        }
-      },
-      "QuoteLineOut": {
-        "type": "object",
-        "required": ["label", "amount_cents"],
-        "properties": {
-          "label": { "type": "string", "example": "4 hours of hire at S$95.00/hour" },
-          "amount_cents": { "type": "integer", "example": 38000 }
-        }
-      },
-      "QuoteOut": {
-        "type": "object",
-        "required": [
-          "vehicle_code",
-          "hours",
-          "base_cents",
-          "total_cents",
-          "currency",
-          "lines",
-          "night_surcharge",
-          "notes"
-        ],
-        "properties": {
-          "vehicle_code": { "type": "string", "example": "executive" },
-          "hours": { "type": "number", "example": 4 },
-          "base_cents": { "type": "integer", "description": "Hourly rate x hours, before surcharges." },
-          "total_cents": { "type": "integer", "description": "Sum of every line." },
-          "currency": { "type": "string", "example": "SGD" },
-          "lines": { "type": "array", "items": { "$ref": "#/components/schemas/QuoteLineOut" } },
-          "night_surcharge": { "type": "boolean" },
-          "notes": {
-            "type": "array",
-            "items": { "type": "string" },
-            "description": "Human-readable caveats for the surcharges that applied."
-          }
-        }
-      },
-      "BookingIn": {
-        "type": "object",
-        "required": [
-          "customer_name",
-          "customer_email",
-          "customer_phone",
-          "vehicle_code",
-          "hours",
-          "pickup_at",
-          "pickup_location"
-        ],
-        "properties": {
-          "customer_name": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "customer_email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
-          "customer_phone": { "type": "string", "minLength": 3, "maxLength": 40 },
-          "vehicle_code": { "type": "string", "example": "executive" },
-          "hours": { "type": "number", "minimum": 0.5, "maximum": 24 },
-          "pickup_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Local wall-clock pickup time; must not be in the past."
-          },
-          "pickup_location": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "dropoff_location": { "type": "string", "maxLength": 255, "nullable": true },
-          "passengers": { "type": "integer", "minimum": 1, "maximum": 12, "default": 1 },
-          "luggage": { "type": "integer", "minimum": 0, "maximum": 12, "default": 0 },
-          "airport_pickup": { "type": "boolean", "default": false },
-          "notes": { "type": "string", "maxLength": 1000, "nullable": true }
-        }
-      },
-      "BookingStatus": {
-        "type": "string",
-        "enum": ["pending", "confirmed", "in_progress", "completed", "cancelled"],
-        "description": "Workflow state of a booking."
-      },
-      "PublicBooking": {
-        "type": "object",
-        "description": "The customer's view of a booking. Deliberately excludes contact details and operator notes.",
-        "required": [
-          "reference",
-          "vehicle_code",
-          "vehicle_name",
-          "hours",
-          "pickup_at",
-          "pickup_location",
-          "passengers",
-          "luggage",
-          "airport_pickup",
-          "status",
-          "quoted_total_cents",
-          "currency",
-          "created_at"
-        ],
-        "properties": {
-          "reference": { "type": "string", "example": "NL-7K2QMX" },
-          "vehicle_code": { "type": "string", "example": "executive" },
-          "vehicle_name": { "type": "string", "example": "Executive Sedan" },
-          "hours": { "type": "number", "example": 3 },
-          "pickup_at": { "type": "string", "example": "2026-12-01T19:30:00" },
-          "pickup_location": { "type": "string" },
-          "dropoff_location": { "type": "string", "nullable": true },
-          "passengers": { "type": "integer" },
-          "luggage": { "type": "integer" },
-          "airport_pickup": { "type": "boolean" },
-          "notes": { "type": "string", "nullable": true },
-          "status": { "$ref": "#/components/schemas/BookingStatus" },
-          "quoted_total_cents": { "type": "integer" },
-          "currency": { "type": "string" },
-          "driver_name": { "type": "string", "nullable": true },
-          "created_at": { "type": "string", "example": "2026-11-23T10:00:00" }
-        }
-      },
-      "Booking": {
-        "type": "object",
-        "description": "Full booking record for the operator. Adds the customer's contact details and the internal note.",
-        "required": [
-          "id",
-          "reference",
-          "customer_name",
-          "customer_email",
-          "customer_phone",
-          "vehicle_code",
-          "vehicle_name",
-          "hours",
-          "pickup_at",
-          "pickup_location",
-          "passengers",
-          "luggage",
-          "airport_pickup",
-          "status",
-          "quoted_total_cents",
-          "currency",
-          "created_at"
-        ],
-        "properties": {
-          "id": { "type": "integer" },
-          "reference": { "type": "string", "example": "NL-7K2QMX" },
-          "customer_name": { "type": "string" },
-          "customer_email": { "type": "string", "format": "email" },
-          "customer_phone": { "type": "string" },
-          "vehicle_code": { "type": "string" },
-          "vehicle_name": { "type": "string" },
-          "hours": { "type": "number" },
-          "pickup_at": { "type": "string" },
-          "pickup_location": { "type": "string" },
-          "dropoff_location": { "type": "string", "nullable": true },
-          "passengers": { "type": "integer" },
-          "luggage": { "type": "integer" },
-          "airport_pickup": { "type": "boolean" },
-          "notes": { "type": "string", "nullable": true },
-          "status": { "$ref": "#/components/schemas/BookingStatus" },
-          "quoted_total_cents": { "type": "integer" },
-          "currency": { "type": "string" },
-          "driver_name": { "type": "string", "nullable": true },
-          "admin_notes": { "type": "string", "nullable": true },
-          "created_at": { "type": "string" }
-        }
-      },
-      "BookingCreated": {
-        "type": "object",
-        "required": ["reference", "status", "quoted_total_cents", "currency", "pickup_at", "vehicle_name"],
-        "properties": {
-          "reference": { "type": "string", "example": "NL-7K2QMX" },
-          "status": { "$ref": "#/components/schemas/BookingStatus" },
-          "quoted_total_cents": { "type": "integer" },
-          "currency": { "type": "string" },
-          "pickup_at": { "type": "string" },
-          "vehicle_name": { "type": "string" }
-        }
-      },
-      "BookingList": {
-        "type": "object",
-        "required": ["bookings", "total"],
-        "properties": {
-          "bookings": { "type": "array", "items": { "$ref": "#/components/schemas/Booking" } },
-          "total": { "type": "integer" }
-        }
-      },
-      "StatusUpdate": {
-        "type": "object",
-        "description": "At least one field must be supplied.",
-        "properties": {
-          "status": { "$ref": "#/components/schemas/BookingStatus" },
-          "driver_name": { "type": "string", "maxLength": 120, "nullable": true },
-          "admin_notes": { "type": "string", "maxLength": 2000, "nullable": true }
-        }
-      },
       "AdminStats": {
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "title": "Pending"
+          },
+          "confirmed": {
+            "type": "integer",
+            "title": "Confirmed"
+          },
+          "in_progress": {
+            "type": "integer",
+            "title": "In Progress"
+          },
+          "trips_today": {
+            "type": "integer",
+            "title": "Trips Today"
+          },
+          "revenue_today_cents": {
+            "type": "integer",
+            "title": "Revenue Today Cents"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
         "type": "object",
         "required": [
           "pending",
@@ -660,51 +530,1266 @@
           "revenue_today_cents",
           "currency"
         ],
-        "properties": {
-          "pending": { "type": "integer" },
-          "confirmed": { "type": "integer" },
-          "in_progress": { "type": "integer" },
-          "trips_today": {
-            "type": "integer",
-            "description": "Non-cancelled pickups scheduled for today (service timezone, UTC+8)."
-          },
-          "revenue_today_cents": {
-            "type": "integer",
-            "description": "Sum of quoted fares for today's non-cancelled pickups."
-          },
-          "currency": { "type": "string" }
-        }
+        "title": "AdminStats"
       },
-      "Error": {
-        "type": "object",
-        "required": ["detail"],
+      "Booking": {
         "properties": {
-          "detail": { "type": "string" }
-        }
-      },
-      "ValidationError": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          },
+          "customer_name": {
+            "type": "string",
+            "title": "Customer Name"
+          },
+          "customer_email": {
+            "type": "string",
+            "title": "Customer Email"
+          },
+          "customer_phone": {
+            "type": "string",
+            "title": "Customer Phone"
+          },
+          "vehicle_key": {
+            "type": "string",
+            "title": "Vehicle Key"
+          },
+          "vehicle_name": {
+            "type": "string",
+            "title": "Vehicle Name"
+          },
+          "service_type": {
+            "type": "string",
+            "title": "Service Type"
+          },
+          "hours": {
+            "type": "number",
+            "title": "Hours"
+          },
+          "pickup_at": {
+            "type": "string",
+            "title": "Pickup At"
+          },
+          "pickup_location": {
+            "type": "string",
+            "title": "Pickup Location"
+          },
+          "dropoff_location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dropoff Location"
+          },
+          "passengers": {
+            "type": "integer",
+            "title": "Passengers"
+          },
+          "large_luggage": {
+            "type": "integer",
+            "title": "Large Luggage"
+          },
+          "small_luggage": {
+            "type": "integer",
+            "title": "Small Luggage"
+          },
+          "flight_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flight Number"
+          },
+          "cross_border": {
+            "type": "boolean",
+            "title": "Cross Border"
+          },
+          "meet_and_greet": {
+            "type": "boolean",
+            "title": "Meet And Greet"
+          },
+          "infant_seat": {
+            "type": "boolean",
+            "title": "Infant Seat"
+          },
+          "booster_seat": {
+            "type": "boolean",
+            "title": "Booster Seat"
+          },
+          "bicycle_rack": {
+            "type": "boolean",
+            "title": "Bicycle Rack"
+          },
+          "card_payment": {
+            "type": "boolean",
+            "title": "Card Payment"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "quoted_total_cents": {
+            "type": "integer",
+            "title": "Quoted Total Cents"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "driver_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver Name"
+          },
+          "admin_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Notes"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
         "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "customer_name",
+          "customer_email",
+          "customer_phone",
+          "vehicle_key",
+          "vehicle_name",
+          "service_type",
+          "hours",
+          "pickup_at",
+          "pickup_location",
+          "dropoff_location",
+          "passengers",
+          "large_luggage",
+          "small_luggage",
+          "flight_number",
+          "cross_border",
+          "meet_and_greet",
+          "infant_seat",
+          "booster_seat",
+          "bicycle_rack",
+          "card_payment",
+          "notes",
+          "status",
+          "quoted_total_cents",
+          "currency",
+          "driver_name",
+          "admin_notes",
+          "created_at"
+        ],
+        "title": "Booking"
+      },
+      "BookingCreated": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "quoted_total_cents": {
+            "type": "integer",
+            "title": "Quoted Total Cents"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "pickup_at": {
+            "type": "string",
+            "title": "Pickup At"
+          },
+          "vehicle_name": {
+            "type": "string",
+            "title": "Vehicle Name"
+          },
+          "service_type": {
+            "type": "string",
+            "title": "Service Type"
+          },
+          "cross_border": {
+            "type": "boolean",
+            "title": "Cross Border"
+          },
+          "staff_confirmation": {
+            "type": "string",
+            "title": "Staff Confirmation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference",
+          "status",
+          "quoted_total_cents",
+          "currency",
+          "pickup_at",
+          "vehicle_name",
+          "service_type",
+          "cross_border",
+          "staff_confirmation"
+        ],
+        "title": "BookingCreated"
+      },
+      "BookingIn": {
+        "properties": {
+          "customer_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Customer Name"
+          },
+          "customer_email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Customer Email"
+          },
+          "customer_phone": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 3,
+            "title": "Customer Phone"
+          },
+          "vehicle_key": {
+            "type": "string",
+            "title": "Vehicle Key"
+          },
+          "service_type": {
+            "type": "string",
+            "title": "Service Type"
+          },
+          "pickup_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Pickup At"
+          },
+          "hours": {
+            "type": "number",
+            "maximum": 24.0,
+            "minimum": 0.0,
+            "title": "Hours",
+            "default": 0
+          },
+          "pickup_location": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Pickup Location"
+          },
+          "dropoff_location": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dropoff Location"
+          },
+          "passengers": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Passengers",
+            "default": 1
+          },
+          "large_luggage": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 0.0,
+            "title": "Large Luggage",
+            "default": 0
+          },
+          "small_luggage": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 0.0,
+            "title": "Small Luggage",
+            "default": 0
+          },
+          "flight_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flight Number"
+          },
+          "cross_border": {
+            "type": "boolean",
+            "title": "Cross Border",
+            "default": false
+          },
+          "meet_and_greet": {
+            "type": "boolean",
+            "title": "Meet And Greet",
+            "default": false
+          },
+          "infant_seat": {
+            "type": "boolean",
+            "title": "Infant Seat",
+            "default": false
+          },
+          "booster_seat": {
+            "type": "boolean",
+            "title": "Booster Seat",
+            "default": false
+          },
+          "bicycle_rack": {
+            "type": "boolean",
+            "title": "Bicycle Rack",
+            "default": false
+          },
+          "card_payment": {
+            "type": "boolean",
+            "title": "Card Payment",
+            "default": false
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "customer_name",
+          "customer_email",
+          "customer_phone",
+          "vehicle_key",
+          "service_type",
+          "pickup_at",
+          "pickup_location"
+        ],
+        "title": "BookingIn"
+      },
+      "BookingList": {
+        "properties": {
+          "bookings": {
+            "items": {
+              "$ref": "#/components/schemas/Booking"
+            },
+            "type": "array",
+            "title": "Bookings"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bookings",
+          "total"
+        ],
+        "title": "BookingList"
+      },
+      "Capacity": {
+        "properties": {
+          "passengers": {
+            "type": "integer",
+            "title": "Passengers"
+          },
+          "large_luggage": {
+            "type": "integer",
+            "title": "Large Luggage"
+          },
+          "small_luggage": {
+            "type": "integer",
+            "title": "Small Luggage"
+          },
+          "statement_en": {
+            "type": "string",
+            "title": "Statement En"
+          },
+          "warn_only": {
+            "type": "boolean",
+            "title": "Warn Only"
+          }
+        },
+        "type": "object",
+        "required": [
+          "passengers",
+          "large_luggage",
+          "small_luggage",
+          "statement_en",
+          "warn_only"
+        ],
+        "title": "Capacity"
+      },
+      "CompanyOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "legal_name": {
+            "type": "string",
+            "title": "Legal Name"
+          },
+          "uen": {
+            "type": "string",
+            "title": "Uen"
+          },
+          "address": {
+            "type": "string",
+            "title": "Address"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "phone": {
+            "type": "string",
+            "title": "Phone"
+          },
+          "whatsapp": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Whatsapp"
+          },
+          "hours": {
+            "type": "string",
+            "title": "Hours"
+          },
+          "wechat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wechat"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "legal_name",
+          "uen",
+          "address",
+          "email",
+          "phone",
+          "whatsapp",
+          "hours",
+          "wechat",
+          "summary"
+        ],
+        "title": "CompanyOut"
+      },
+      "CrossBorderOut": {
+        "properties": {
+          "last_verified": {
+            "type": "string",
+            "title": "Last Verified"
+          },
+          "information_as_of": {
+            "type": "string",
+            "title": "Information As Of"
+          },
+          "file_role": {
+            "type": "string",
+            "title": "File Role"
+          },
+          "scheme_statement": {
+            "type": "string",
+            "title": "Scheme Statement"
+          },
+          "quota_statement": {
+            "type": "string",
+            "title": "Quota Statement"
+          },
+          "quota": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Quota"
+          },
+          "area_statement": {
+            "type": "string",
+            "title": "Area Statement"
+          },
+          "areas": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Areas"
+          },
+          "premium_statement": {
+            "type": "string",
+            "title": "Premium Statement"
+          },
+          "eligibility": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Eligibility"
+          },
+          "history": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "guardrails": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Guardrails"
+          },
+          "sources": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "last_verified",
+          "information_as_of",
+          "file_role",
+          "scheme_statement",
+          "quota_statement",
+          "quota",
+          "area_statement",
+          "areas",
+          "premium_statement",
+          "eligibility",
+          "history",
+          "guardrails",
+          "sources"
+        ],
+        "title": "CrossBorderOut"
+      },
+      "FleetOut": {
+        "properties": {
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/Vehicle"
+            },
+            "type": "array",
+            "title": "Vehicles"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceType"
+            },
+            "type": "array",
+            "title": "Services"
+          },
+          "capacity": {
+            "$ref": "#/components/schemas/Capacity"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "minimum_hours": {
+            "type": "integer",
+            "title": "Minimum Hours"
+          },
+          "add_ons": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Add Ons"
+          },
+          "cross_border_destinations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cross Border Destinations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vehicles",
+          "services",
+          "capacity",
+          "currency",
+          "minimum_hours",
+          "add_ons",
+          "cross_border_destinations"
+        ],
+        "title": "FleetOut"
+      },
+      "HTTPValidationError": {
         "properties": {
           "detail": {
-            "description": "Either a message string or, for body validation failures, a list of per-field errors.",
-            "oneOf": [
-              { "type": "string" },
-              {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "type": { "type": "string" },
-                    "loc": { "type": "array", "items": { "type": "string" } },
-                    "msg": { "type": "string" },
-                    "input": {}
-                  }
-                }
-              }
-            ]
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
           }
-        }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "Health"
+      },
+      "Me": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "user"
+        ],
+        "title": "Me"
+      },
+      "PolicyOut": {
+        "properties": {
+          "waiting": {
+            "$ref": "#/components/schemas/WaitingPolicyOut"
+          },
+          "child_seat": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Child Seat"
+          },
+          "booking": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Booking"
+          },
+          "refund": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Refund"
+          },
+          "staff_confirmation": {
+            "type": "string",
+            "title": "Staff Confirmation"
+          },
+          "exact_quote_note": {
+            "type": "string",
+            "title": "Exact Quote Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "waiting",
+          "child_seat",
+          "booking",
+          "refund",
+          "staff_confirmation",
+          "exact_quote_note"
+        ],
+        "title": "PolicyOut"
+      },
+      "PublicBooking": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          },
+          "vehicle_key": {
+            "type": "string",
+            "title": "Vehicle Key"
+          },
+          "vehicle_name": {
+            "type": "string",
+            "title": "Vehicle Name"
+          },
+          "service_type": {
+            "type": "string",
+            "title": "Service Type"
+          },
+          "hours": {
+            "type": "number",
+            "title": "Hours"
+          },
+          "pickup_at": {
+            "type": "string",
+            "title": "Pickup At"
+          },
+          "pickup_location": {
+            "type": "string",
+            "title": "Pickup Location"
+          },
+          "dropoff_location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dropoff Location"
+          },
+          "passengers": {
+            "type": "integer",
+            "title": "Passengers"
+          },
+          "large_luggage": {
+            "type": "integer",
+            "title": "Large Luggage"
+          },
+          "small_luggage": {
+            "type": "integer",
+            "title": "Small Luggage"
+          },
+          "flight_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flight Number"
+          },
+          "cross_border": {
+            "type": "boolean",
+            "title": "Cross Border"
+          },
+          "meet_and_greet": {
+            "type": "boolean",
+            "title": "Meet And Greet"
+          },
+          "infant_seat": {
+            "type": "boolean",
+            "title": "Infant Seat"
+          },
+          "booster_seat": {
+            "type": "boolean",
+            "title": "Booster Seat"
+          },
+          "bicycle_rack": {
+            "type": "boolean",
+            "title": "Bicycle Rack"
+          },
+          "card_payment": {
+            "type": "boolean",
+            "title": "Card Payment"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "quoted_total_cents": {
+            "type": "integer",
+            "title": "Quoted Total Cents"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "driver_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver Name"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference",
+          "vehicle_key",
+          "vehicle_name",
+          "service_type",
+          "hours",
+          "pickup_at",
+          "pickup_location",
+          "dropoff_location",
+          "passengers",
+          "large_luggage",
+          "small_luggage",
+          "flight_number",
+          "cross_border",
+          "meet_and_greet",
+          "infant_seat",
+          "booster_seat",
+          "bicycle_rack",
+          "card_payment",
+          "notes",
+          "status",
+          "quoted_total_cents",
+          "currency",
+          "driver_name",
+          "created_at"
+        ],
+        "title": "PublicBooking",
+        "description": "What a customer sees when tracking: their trip, not their stored contact details."
+      },
+      "QuoteIn": {
+        "properties": {
+          "vehicle_key": {
+            "type": "string",
+            "title": "Vehicle Key"
+          },
+          "service_type": {
+            "type": "string",
+            "title": "Service Type"
+          },
+          "pickup_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Pickup At"
+          },
+          "hours": {
+            "type": "number",
+            "maximum": 24.0,
+            "minimum": 0.0,
+            "title": "Hours",
+            "default": 0
+          },
+          "cross_border": {
+            "type": "boolean",
+            "title": "Cross Border",
+            "default": false
+          },
+          "meet_and_greet": {
+            "type": "boolean",
+            "title": "Meet And Greet",
+            "default": false
+          },
+          "infant_seat": {
+            "type": "boolean",
+            "title": "Infant Seat",
+            "default": false
+          },
+          "booster_seat": {
+            "type": "boolean",
+            "title": "Booster Seat",
+            "default": false
+          },
+          "bicycle_rack": {
+            "type": "boolean",
+            "title": "Bicycle Rack",
+            "default": false
+          },
+          "card_payment": {
+            "type": "boolean",
+            "title": "Card Payment",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "vehicle_key",
+          "service_type",
+          "pickup_at"
+        ],
+        "title": "QuoteIn"
+      },
+      "QuoteLineOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "amount_cents": {
+            "type": "integer",
+            "title": "Amount Cents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "amount_cents"
+        ],
+        "title": "QuoteLineOut"
+      },
+      "QuoteOut": {
+        "properties": {
+          "vehicle_key": {
+            "type": "string",
+            "title": "Vehicle Key"
+          },
+          "vehicle_name": {
+            "type": "string",
+            "title": "Vehicle Name"
+          },
+          "service_type": {
+            "type": "string",
+            "title": "Service Type"
+          },
+          "hours": {
+            "type": "number",
+            "title": "Hours"
+          },
+          "base_cents": {
+            "type": "integer",
+            "title": "Base Cents"
+          },
+          "total_cents": {
+            "type": "integer",
+            "title": "Total Cents"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "cross_border": {
+            "type": "boolean",
+            "title": "Cross Border"
+          },
+          "pending_staff": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pending Staff"
+          },
+          "staff_confirmation": {
+            "type": "string",
+            "title": "Staff Confirmation"
+          },
+          "exact_quote_note": {
+            "type": "string",
+            "title": "Exact Quote Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vehicle_key",
+          "vehicle_name",
+          "service_type",
+          "hours",
+          "base_cents",
+          "total_cents",
+          "currency",
+          "lines",
+          "notes",
+          "cross_border",
+          "pending_staff",
+          "staff_confirmation",
+          "exact_quote_note"
+        ],
+        "title": "QuoteOut"
+      },
+      "ServiceType": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "name_zh": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Zh"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "name_zh",
+          "description"
+        ],
+        "title": "ServiceType"
+      },
+      "StatusUpdate": {
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "driver_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver Name"
+          },
+          "admin_notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Notes"
+          }
+        },
+        "type": "object",
+        "title": "StatusUpdate"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Vehicle": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "name_zh": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Zh"
+          },
+          "prices": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Prices"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "name_zh",
+          "prices"
+        ],
+        "title": "Vehicle"
+      },
+      "WaitingPolicyOut": {
+        "properties": {
+          "structured": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Structured"
+          },
+          "statement_en": {
+            "type": "string",
+            "title": "Statement En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "structured",
+          "statement_en"
+        ],
+        "title": "WaitingPolicyOut"
       }
     }
-  }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Same origin \u2014 the ingress routes /api here."
+    }
+  ],
+  "tags": [
+    {
+      "name": "public",
+      "description": "Customer-facing. No authentication."
+    },
+    {
+      "name": "admin",
+      "description": "Operator dispatch board. Requires the X-Admin-Passcode header."
+    }
+  ]
 }
