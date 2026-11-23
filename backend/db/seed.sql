@@ -26,4 +26,26 @@ INSERT INTO bookings (
  'mercedes_v_series', 'point_to_point', 0, CONCAT(CURDATE() - INTERVAL 1 DAY, ' 09:00:00'),
  'Botanic Gardens', 'Genting Highlands',
  6, 4, 2, NULL, 1, 0, 0, 0, 1, 0, 'Corporate offsite with golf bags', 'completed', 22000, 'SGD', 'Alice Chua')
-ON DUPLICATE KEY UPDATE reference = VALUES(reference);
+-- Refresh the demo rows when this file changes, so a revised seed actually replaces the
+-- previous demo data instead of leaving stale fares in place.
+ON DUPLICATE KEY UPDATE
+    vehicle_key = VALUES(vehicle_key),
+    service_type = VALUES(service_type),
+    hours = VALUES(hours),
+    pickup_at = VALUES(pickup_at),
+    pickup_location = VALUES(pickup_location),
+    dropoff_location = VALUES(dropoff_location),
+    passengers = VALUES(passengers),
+    large_luggage = VALUES(large_luggage),
+    small_luggage = VALUES(small_luggage),
+    flight_number = VALUES(flight_number),
+    cross_border = VALUES(cross_border),
+    meet_and_greet = VALUES(meet_and_greet),
+    infant_seat = VALUES(infant_seat),
+    booster_seat = VALUES(booster_seat),
+    bicycle_rack = VALUES(bicycle_rack),
+    card_payment = VALUES(card_payment),
+    notes = VALUES(notes),
+    status = VALUES(status),
+    quoted_total_cents = VALUES(quoted_total_cents),
+    driver_name = VALUES(driver_name);
