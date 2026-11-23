@@ -422,10 +422,12 @@ def test_no_second_booking_across_turns(monkeypatch):
 
     async def fake_fetch_one(sql, args=()):
         if args and args[0] == "NL-3NEENX":
+            # Mirrors a real row: the trip-identity fields must be present.
             return {"reference": "NL-3NEENX", "pickup_at": "2026-12-15T06:40:00",
                     "vehicle_key": "toyota_alphard_vellfire",
-                    "service_type": "airport_arrival", "quoted_total_cents": 10700,
-                    "currency": "SGD"}
+                    "service_type": "airport_arrival",
+                    "pickup_location": "12 Marina Boulevard",
+                    "quoted_total_cents": 10700, "currency": "SGD"}
         return {"pickup_at": "2026-12-15T06:40:00"}
 
     monkeypatch.setattr(chat, "call_model", fake_call)
@@ -447,3 +449,169 @@ def test_no_second_booking_across_turns(monkeypatch):
     r2 = client.post("/api/chat", json={"messages": [{"role": "user", "content": "book it"}]})
     assert creates["n"] == 1
     assert r2.json()["booking"]["reference"] == "NL-NEWNEW"
+
+
+# ------------------------------------------------- repeated entry point (wording)
+
+
+def test_prompt_requires_pending_wording_and_forbids_confirmed():
+    """The assistant must say 'request received, awaiting staff confirmation'."""
+    p = " ".join(chat.SYSTEM_PROMPT.lower().split())
+    assert "request received, awaiting staff confirmation" in p
+    assert "never describe a booking as" in p
+    # The forbidden words must appear only inside the prohibition.
+    for word in ('"confirmed"', '"booked"', '"complete"'):
+        assert word in p, f"the prohibition should name {word}"
+    assert "starts as pending" in p
+
+
+def test_successful_booking_tool_message_does_not_say_confirmed(monkeypatch):
+    """The tool result handed back to the model must not describe it as confirmed."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    seen = {}
+
+    async def fake_call(messages, *, allow_tools=True):
+        # Capture the tool result the server wrote back.
+        for m in messages:
+            if m.get("role") == "tool":
+                seen.setdefault("tool", m["content"])
+        return chat.ModelReply(text="", tool_calls=[chat.ToolCall("create_booking", {
+            "customer_name": "Amelia Tan", "customer_phone": "+65 9123 4001",
+            "service_type": "point_to_point", "vehicle_key": "toyota_alphard_vellfire",
+            "pickup_at": "2030-12-01T19:30:00", "pickup_location": "Marina Bay Sands",
+        })])
+
+    async def fake_create(body):
+        return main.BookingCreated(
+            reference="NL-WORD01", status="pending", quoted_total_cents=8500,
+            currency="SGD", pickup_at="2030-12-01T19:30:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="point_to_point", cross_border=False,
+            staff_confirmation="subject to confirmation")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(main, "create_booking", fake_create)
+
+    client = TestClient(main.app)
+    client.post("/api/chat", json={"messages": [{"role": "user", "content": "book it"}]})
+    assert "confirmed" not in seen.get("tool", "").lower()
+
+
+# --------------------------------------------- second trip in the same conversation
+
+
+def _booking_call(pickup_at: str, location: str, service: str = "point_to_point"):
+    return chat.ToolCall("create_booking", {
+        "customer_name": "Wei Ming", "customer_phone": "+65 9123 7788",
+        "service_type": service, "vehicle_key": "toyota_alphard_vellfire",
+        "pickup_at": pickup_at, "pickup_location": location,
+    })
+
+
+def test_second_distinct_trip_is_allowed(monkeypatch):
+    """A return journey (different date/route) in the same chat must be bookable."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    creates = []
+    turn = {"n": 0}
+
+    async def fake_call(messages, *, allow_tools=True):
+        # Decide from the LATEST user message, and only act once per turn (after a tool
+        # result has come back, just phrase the answer).
+        user_turns = [m for m in messages if m["role"] == "user"]
+        last = user_turns[-1]["content"].lower()
+        already_acted = any(m["role"] == "tool" for m in messages)
+        if not already_acted:
+            if "return" in last:
+                return chat.ModelReply(text="", tool_calls=[_booking_call(
+                    "2026-12-20T18:00:00", "Changi Airport Terminal 3")])
+            return chat.ModelReply(text="", tool_calls=[_booking_call(
+                "2026-12-15T06:40:00", "12 Marina Boulevard", "airport_arrival")])
+        return chat.ModelReply(text="Request received, awaiting staff confirmation.")
+
+    async def fake_create(body):
+        creates.append(body)
+        n = len(creates)
+        return main.BookingCreated(
+            reference=f"NL-TRIP{n:02d}", status="pending", quoted_total_cents=8500,
+            currency="SGD", pickup_at=body.pickup_at.strftime("%Y-%m-%dT%H:%M:%S"),
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type=body.service_type, cross_border=False,
+            staff_confirmation="subject to confirmation")
+
+    async def fake_summary(reference):
+        # The outbound trip, already booked.
+        return main.ChatBooking(
+            reference=reference, pickup_at="2026-12-15T06:40:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="airport_arrival", quoted_total_cents=10700,
+            currency="SGD", pickup_location="12 Marina Boulevard")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(main, "create_booking", fake_create)
+    monkeypatch.setattr(main, "_booking_summary", fake_summary)
+
+    client = TestClient(main.app)
+    first = client.post("/api/chat", json={"messages": [
+        {"role": "user", "content": "book an airport arrival from 12 Marina Boulevard on 15 Dec 6:40am"},
+    ]}).json()
+    assert first["booking"]["reference"] == "NL-TRIP01"
+
+    transcript = [
+        {"role": "user", "content": "book an airport arrival from 12 Marina Boulevard on 15 Dec 6:40am"},
+        {"role": "assistant", "content": "All set — reference NL-TRIP01, awaiting staff confirmation."},
+        {"role": "user", "content": "Now book the return on 20 Dec at 6pm from Changi T3"},
+    ]
+    second = client.post("/api/chat", json={"messages": transcript}).json()
+
+    assert len(creates) == 2, "the return trip should have been created"
+    assert second["booking"]["reference"] == "NL-TRIP02"
+    assert creates[1].pickup_location == "Changi Airport Terminal 3"
+
+
+def test_second_identical_trip_is_still_blocked(monkeypatch):
+    """The same trip asked twice stays blocked even in a later turn."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    creates = []
+
+    async def fake_call(messages, *, allow_tools=True):
+        return chat.ModelReply(text="", tool_calls=[_booking_call(
+            "2026-12-15T06:40:00", "12 Marina Boulevard", "airport_arrival")])
+
+    async def fake_create(body):
+        creates.append(body)
+        return main.BookingCreated(
+            reference="NL-DUP000", status="pending", quoted_total_cents=10700,
+            currency="SGD", pickup_at="2026-12-15T06:40:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="airport_arrival", cross_border=False,
+            staff_confirmation="subject to confirmation")
+
+    async def fake_summary(reference):
+        return main.ChatBooking(
+            reference=reference, pickup_at="2026-12-15T06:40:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="airport_arrival", quoted_total_cents=10700,
+            currency="SGD", pickup_location="12 Marina Boulevard")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(main, "create_booking", fake_create)
+    monkeypatch.setattr(main, "_booking_summary", fake_summary)
+
+    client = TestClient(main.app)
+    body = client.post("/api/chat", json={"messages": [
+        {"role": "user", "content": "airport arrival from 12 Marina Boulevard on 15 Dec 6:40am"},
+        {"role": "assistant", "content": "Reference NL-DUP000, awaiting staff confirmation."},
+        {"role": "user", "content": "yes book it again"},
+    ]}).json()
+
+    assert creates == [], "the identical trip must not be created twice"
+    assert body["booking"]["reference"] == "NL-DUP000"

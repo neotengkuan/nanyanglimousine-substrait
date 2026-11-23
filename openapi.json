@@ -1074,6 +1074,17 @@
           "currency": {
             "type": "string",
             "title": "Currency"
+          },
+          "pickup_location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pickup Location"
           }
         },
         "type": "object",

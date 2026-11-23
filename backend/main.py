@@ -298,6 +298,7 @@ class ChatBooking(BaseModel):
     service_type: str
     quoted_total_cents: int
     currency: str
+    pickup_location: str | None = None
 
 
 class ChatOut(BaseModel):
@@ -391,6 +392,27 @@ def _iso(value) -> str:
 def _vehicle_name(key: str) -> str:
     v = knowledge.vehicle(key)
     return v["name"] if v else key
+
+
+async def _booking_summary(reference: str) -> ChatBooking | None:
+    """An existing booking as the chat card, or None if it can't be read."""
+    try:
+        row = await db.fetch_one("SELECT * FROM bookings WHERE reference = %s", (reference,))
+    except Exception:
+        return None
+    if not row:
+        return None
+    return ChatBooking(
+        reference=row["reference"],
+        pickup_at=_iso(row["pickup_at"]),
+        vehicle_name=_vehicle_name(row["vehicle_key"]),
+        service_type=row["service_type"],
+        quoted_total_cents=row["quoted_total_cents"],
+        currency=row["currency"],
+        # Older rows and stubbed callers may not carry this column; a summary is still
+        # useful without it.
+        pickup_location=row.get("pickup_location") if hasattr(row, "get") else None,
+    )
 
 
 def _row_to_booking(row: dict) -> Booking:
@@ -650,7 +672,6 @@ async def chat_turn(body: ChatIn):
     booking_out: ChatBooking | None = None
     remembered = False
     acted: set[str] = set()          # each tool may run at most once per turn
-    tool_errors: list[str] = []
     booking_error: str | None = None
 
     # A booking already made earlier in THIS conversation must not be made again. The
@@ -690,50 +711,41 @@ async def chat_turn(body: ChatIn):
             acted.add(call.name)
             result: dict
             if call.name == "create_booking":
+                # Only a REPEAT of the same trip is refused. A different date, route or
+                # service is a new trip (a return journey, a second leg) and must go
+                # through. When the trip does repeat, the existing booking is returned so
+                # the customer still sees their card and keeps their reference.
+                repeated: str | None = None
                 if existing_reference:
+                    prior = await _booking_summary(existing_reference)
+                    if prior is not None and chat.same_trip(prior, call.arguments):
+                        repeated = existing_reference
+                        booking_out = booking_out or prior
+
+                if repeated:
                     result = {
                         "ok": False,
                         "already_booked": True,
-                        "reference": existing_reference,
+                        "reference": repeated,
                         "error": (
-                            "a booking for this conversation already exists "
-                            f"({existing_reference}); do not create another one — tell the "
-                            "customer it is already booked and give them that reference"
+                            f"this exact trip is already booked ({repeated}) — do not "
+                            "create it again. Tell the customer it is already booked, give "
+                            "them that reference, and say it is awaiting staff confirmation."
                         ),
                     }
-                    # Show the customer the booking that already exists, so the card
-                    # still appears and they keep their reference.
-                    if booking_out is None:
-                        try:
-                            row = await db.fetch_one(
-                                "SELECT * FROM bookings WHERE reference = %s",
-                                (existing_reference,),
-                            )
-                            if row:
-                                booking_out = ChatBooking(
-                                    reference=row["reference"],
-                                    pickup_at=_iso(row["pickup_at"]),
-                                    vehicle_name=_vehicle_name(row["vehicle_key"]),
-                                    service_type=row["service_type"],
-                                    quoted_total_cents=row["quoted_total_cents"],
-                                    currency=row["currency"],
-                                )
-                        except Exception:
-                            pass
                     messages.append({
                         "role": "tool",
                         "tool_call_id": f"call_{i}",
                         "content": json.dumps(result),
                     })
                     continue
+
                 try:
                     # Reuse the existing booking route so a chat booking goes through the
                     # same validation, quoting and insertion as the form.
                     created = await create_booking(BookingIn(**call.arguments))
-                    q = await db.fetch_one(
-                        "SELECT pickup_at FROM bookings WHERE reference = %s",
-                        (created.reference,),
-                    )
+                    # Everything the card shows came back from create_booking, so there
+                    # is no need for a second read here.
                     booking_out = ChatBooking(
                         reference=created.reference,
                         pickup_at=created.pickup_at,
@@ -741,6 +753,7 @@ async def chat_turn(body: ChatIn):
                         service_type=created.service_type,
                         quoted_total_cents=created.quoted_total_cents,
                         currency=created.currency,
+                        pickup_location=call.arguments.get("pickup_location"),
                     )
                     result = {"ok": True, "reference": created.reference,
                               "pickup_at": created.pickup_at,
@@ -752,8 +765,7 @@ async def chat_turn(body: ChatIn):
                 except Exception:
                     booking_error = "the booking could not be saved"
                     result = {"ok": False, "error": booking_error}
-                if not result.get("ok"):
-                    tool_errors.append(result.get("error") or "the action failed")
+
 
             elif call.name == "save_customer_memory":
                 # Consent gate: the model is told to ask first, and the server checks the
@@ -774,7 +786,6 @@ async def chat_turn(body: ChatIn):
                         result = {"ok": True, "saved": True}
                     except Exception:
                         result = {"ok": False, "error": "memory could not be saved"}
-                        tool_errors.append(result["error"])
             else:
                 result = {"ok": False, "error": "unknown tool"}
 

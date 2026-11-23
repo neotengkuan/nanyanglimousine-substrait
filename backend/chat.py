@@ -49,8 +49,10 @@ Rules you must follow:
 - Every price you mention must be followed by the note that exact quotations depend on
   route, timing, traffic, stops and trip details, and are subject to staff confirmation.
 - Be brief and warm. Ask one question at a time.
-- Never claim a booking is confirmed until the create_booking tool returns success; then
-  read back the reference it gives you.
+- When create_booking succeeds, say exactly this phrase verbatim: request received, awaiting staff confirmation
+  NEVER describe a booking as "confirmed", "booked" or "complete" — a chat booking starts
+  as pending, and staff still confirm the price, vehicle, driver and timing. Saying it is
+  confirmed overstates what has actually happened.
 
 To create a booking you need: the customer's name, a phone number, and the pickup
 location (plus the service type and pickup time). When you have them, call
@@ -297,6 +299,41 @@ def reference_in_transcript(contents: list[str]) -> str | None:
         if match:
             return match.group(0)
     return None
+
+
+def _norm(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip().lower()
+
+
+def _norm_time(value: Any) -> str:
+    """Reduce a pickup time to the minute, so '2026-12-15T06:40' == '2026-12-15 06:40:00'."""
+    text = str(value or "").replace("T", " ")
+    match = re.match(r"(\d{4}-\d{2}-\d{2})[ ]?(\d{2}:\d{2})", text)
+    return f"{match.group(1)} {match.group(2)}" if match else _norm(value)
+
+
+def _field(obj: Any, name: str) -> Any:
+    """Read a field from a dict or a pydantic model."""
+    if isinstance(obj, dict):
+        return obj.get(name)
+    return getattr(obj, name, None)
+
+
+def same_trip(existing: Any, requested: Any) -> bool:
+    """Is the requested booking the same trip as one already made?
+
+    Same trip = same pickup time (to the minute) AND same service AND same pickup
+    location. A different date, a different route, or a different service is a NEW trip
+    (a return journey, a second leg) and must be allowed.
+
+    Both arguments may be dicts (the model's tool arguments) or ChatBooking objects
+    (the stored booking).
+    """
+    return (
+        _norm_time(_field(existing, "pickup_at")) == _norm_time(_field(requested, "pickup_at"))
+        and _norm(_field(existing, "service_type")) == _norm(_field(requested, "service_type"))
+        and _norm(_field(existing, "pickup_location")) == _norm(_field(requested, "pickup_location"))
+    )
 
 
 def memory_block(mem: dict[str, Any] | None) -> str:
