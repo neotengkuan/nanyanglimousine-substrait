@@ -1,0 +1,469 @@
+{
+  "schema_version": "1.0",
+  "last_verified_singapore_date": "2026-08-12",
+  "file_role": "Hard-coded verified historical/regulatory support. For latest/current/today questions, live API/web search should run first; use this JSON for stable background and chronological follow-up.",
+  "language_policy": {
+    "supported_languages": {
+      "en": "English",
+      "zh": "简体中文",
+      "ms": "Bahasa Melayu",
+      "id": "Bahasa Indonesia",
+      "th": "ไทย",
+      "vi": "Tiếng Việt",
+      "tl": "Filipino / Tagalog",
+      "km": "ខ្មែរ",
+      "ja": "日本語",
+      "ko": "한국어",
+      "lo": "ລາວ",
+      "ar": "العربية",
+      "fa": "فارسی",
+      "ru": "Русский",
+      "fr": "Français",
+      "es": "Español",
+      "hi": "हिन्दी",
+      "ta": "தமிழ்",
+      "ur": "اردو",
+      "nl": "Nederlands",
+      "pt": "Português",
+      "de": "Deutsch",
+      "it": "Italiano"
+    },
+    "rule": "Use the exact language-neutral numbers/dates below. Passenger-facing explanations are hard-coded per language. Do not invent a licence, location, quota, date or enforcement total."
+  },
+  "cross_border_taxi_scheme": {
+    "original_arrangement_2025": {
+      "quota_per_country": 200,
+      "combined_quota": 400,
+      "singapore_taxi_foreign_terminal": "Larkin Sentral, Johor Bahru",
+      "malaysia_taxi_foreign_terminal": "Ban San Street Terminal, Singapore",
+      "foreign_country_pickup_dropoff_rule": "single designated terminal under the then-current arrangement",
+      "source_refs": [
+        "lta_2025_08_03"
+      ]
+    },
+    "enhanced_arrangement_effective_2026_05_04": {
+      "quota_before_per_country": 200,
+      "additional_quota_per_country": 100,
+      "current_quota_per_country": 300,
+      "current_combined_quota": 600,
+      "stated_future_target_per_country": 500,
+      "stated_future_combined_target": 1000,
+      "quota_note": "Quota is a maximum authorised fleet size, not proof every slot is filled or every taxi is operating simultaneously.",
+      "home_country_pickup": "anywhere in home country",
+      "foreign_country_pickup_rule": "designated pickup points only for ride-hail/e-hail; existing terminal street-hail/ride-hail remains",
+      "singapore_taxi_malaysia_dropoff_areas": [
+        "Johor Bahru",
+        "Iskandar Puteri",
+        "Forest City",
+        "Kulai",
+        "Senai"
+      ],
+      "malaysia_taxi_singapore_dropoff": "anywhere in Singapore, subject to normal access/traffic rules",
+      "singapore_taxi_pickup_points_in_malaysia_ridehail": [
+        "Toppen Shopping Centre",
+        "Mid Valley Southkey Mall",
+        "Angsana Mall"
+      ],
+      "singapore_taxi_terminal_pickup_in_malaysia": [
+        "Larkin Sentral"
+      ],
+      "malaysia_taxi_pickup_points_in_singapore_ridehail": [
+        "Near VivoCity / HarbourFront MRT Exit D",
+        "Near Century Square / Tampines DTL MRT Exit F",
+        "Joo Koon MRT Exit A"
+      ],
+      "malaysia_taxi_terminal_pickup_in_singapore": [
+        "Ban San Street Terminal"
+      ],
+      "whole_johor_state_included": false,
+      "melaka_included": false,
+      "genting_highlands_included": false,
+      "scope_note": "The published Malaysia operating area is not the whole state of Johor and does not extend to Melaka or Genting Highlands.",
+      "source_refs": [
+        "mot_2026_04_30",
+        "lta_cross_border_current"
+      ]
+    },
+    "vehicle_eligibility": {
+      "allowed": "licensed Singapore-registered and Malaysia-registered taxis participating in the Cross-Border Taxi Scheme",
+      "ordinary_private_hire_car_allowed": false,
+      "ordinary_foreign_private_car_for_hire_reward_allowed": false,
+      "2026_vehicle_categories": [
+        "Standard 4-seater",
+        "Standard 6-seater",
+        "Premium 6-seater"
+      ],
+      "premium_priority": "The additional quota prioritised larger and more premium vehicles for larger families/groups and business travellers.",
+      "limousine_rule": "A limousine-style or premium MPV is not automatically eligible. It must be licensed/registered/approved as a cross-border taxi within an approved category and comply with permit/operator requirements.",
+      "malaysia_registered_taxi_singapore_requirements": [
+        "LTA Public Service Vehicle Licence (PSVL)",
+        "ASEAN Public Service Vehicle Permit (PSVP)",
+        "valid insurance",
+        "road tax and registration documents",
+        "scheme/operator requirements"
+      ],
+      "identification_controls": [
+        "distinctive livery/identification",
+        "predefined or controlled plate identification where applicable",
+        "taxi topper / roof-top sign",
+        "ERP2 OBU requirement for Malaysian taxis entering Singapore for tracking/enforcement"
+      ],
+      "source_refs": [
+        "mot_2025_joint",
+        "mot_2026_04_30",
+        "lta_2026_04_30_grab",
+        "lta_2026_06_25"
+      ]
+    },
+    "ride_hail_platforms": {
+      "first_singapore_crsol_holder": "GrabCar Pte Ltd",
+      "licence_awarded": "2026-04-30",
+      "licence_term_years": 3,
+      "role": "CRSOL allows a platform to arrange cross-border services using licensed cross-border taxis; it does not legalise ordinary PHCs.",
+      "grab_beta": "Cross-Border SG-JB (Beta)",
+      "grab_reported_advance_booking_window": "12 hours to 7 days",
+      "other_operators_may_apply": true,
+      "platform_requirements": [
+        "licensed cross-border taxis only",
+        "enhanced cross-border insurance",
+        "clear vehicle identification",
+        "foreign-country designated pickup restrictions",
+        "coordination capability with both jurisdictions"
+      ],
+      "source_refs": [
+        "lta_2026_04_30_grab",
+        "grab_2026_04_30"
+      ]
+    }
+  },
+  "enforcement_history_chronological": [
+    {
+      "date": "2025-09-23",
+      "type": "official cumulative update",
+      "scope": "unlicensed foreign vehicles providing P2P services within Singapore",
+      "vehicles_caught": "over 70",
+      "period_start": "2025-07",
+      "source_refs": [
+        "mot_2025_09_23"
+      ]
+    },
+    {
+      "date": "2025-10-15",
+      "type": "official cumulative update",
+      "scope": "illegal point-to-point services",
+      "vehicles_impounded": 107,
+      "period_start": "2025-07",
+      "source_refs": [
+        "mot_2025_10_15"
+      ]
+    },
+    {
+      "date": "2026-07-21",
+      "type": "latest reported operation + cumulative update",
+      "scope": "illegal cross-border ride-hailing",
+      "drivers_caught_latest_operation": 16,
+      "vehicles_impounded_latest_operation": 16,
+      "vehicles_checked_cumulative": "over 5000",
+      "vehicles_impounded_cumulative": 222,
+      "period_start": "2025-07",
+      "verification_note": "Secondary report quoting LTA and Senior Minister of State Sun Xueling. Prefer later official LTA/MOT source if one becomes available.",
+      "source_refs": [
+        "media_2026_07_21_222"
+      ]
+    }
+  ],
+  "interpretation_guardrails": {
+    "foreign_registered_vehicle_presence_alone_is_illegal": false,
+    "checked_but_not_impounded_proves_family_friend_trip": false,
+    "note_on_5000_checks": "The published checked/impounded counts do not by themselves establish the purpose of every vehicle that was checked but not impounded. Do not claim all remaining vehicles were proven family/friend trips unless an official source specifically says so.",
+    "cheaper_service_automatically_illegal": false,
+    "passenger_message": "Compare licensing/authorisation and insurance as well as price. Do not accuse a named operator without evidence."
+  },
+  "passenger_answers": {
+    "en": {
+      "scheme": "Paid cross-border point-to-point service between Singapore and Malaysia is limited to licensed Singapore-registered and Malaysia-registered taxis under the Cross-Border Taxi Scheme. Ordinary private-hire cars are not permitted for cross-border hire-and-reward service.",
+      "quota": "Before May 2026 the reciprocal quota was up to 200 licensed taxis from each country. From 4 May 2026, 100 more per country were added, making an immediate quota of 300 per country. The stated aim is to increase gradually to 500 per country.",
+      "area": "Licensed taxis may pick up anywhere in their home country. In the foreign country, ride-hail pick-ups are restricted to designated points. Singapore cross-border taxis may drop off within Johor Bahru, Iskandar Puteri, Forest City, Kulai and Senai; Malaysian cross-border taxis may drop off anywhere in Singapore. Melaka and Genting Highlands are not in the published operating area.",
+      "grab": "GrabCar Pte Ltd received Singapore’s first Cross-Border Ride-Hail Service Operator Licence (CRSOL) on 30 April 2026. Grab may arrange cross-border rides only using licensed cross-border taxis; the licence does not legalise ordinary foreign private-hire cars.",
+      "premium": "The 2026 expansion prioritised larger and premium taxis, including Standard 4-seater, Standard 6-seater and Premium 6-seater categories. A limousine-style vehicle is not automatically eligible; it must be licensed and approved as a cross-border taxi."
+    },
+    "zh": {
+      "scheme": "新加坡与马来西亚之间收费的跨境点对点载客服务，目前只限于跨境出租车计划下获准的新加坡注册及马来西亚注册出租车。普通私人出租车／网约私家车不得从事收费跨境点对点服务。",
+      "quota": "在2026年5月改革前，双方各自的互惠配额最多为200辆合资格出租车。自2026年5月4日起，两国各增加100辆，因此即时配额为每国300辆。官方目标是逐步提高到每国500辆。",
+      "area": "获准出租车在本国可从任何地点接客；在外国一侧，通过网约平台接客仍只限指定地点。新加坡跨境出租车可在新山、依斯干达公主城、森林城市、古来及士乃范围内下客；马来西亚跨境出租车可在新加坡任何地点下客。目前公布范围不包括马六甲或云顶高原。",
+      "grab": "GrabCar Pte Ltd 于2026年4月30日获得新加坡首张跨境网约服务营运商牌照（CRSOL）。Grab只能安排已获准跨境出租车提供服务；此牌照并不会使普通外国注册网约私家车合法化。",
+      "premium": "2026年的新增配额明确优先给较大型及较高档次的出租车，包括标准4座、标准6座及高级6座类别。豪华轿车或豪华MPV并不会自动符合资格，仍须以获准跨境出租车身份注册和持牌。"
+    },
+    "ms": {
+      "scheme": "Perkhidmatan point-to-point rentas sempadan berbayar antara Singapura dan Malaysia terhad kepada teksi berdaftar Singapura dan Malaysia yang berlesen di bawah Cross-Border Taxi Scheme. Kereta sewa persendirian biasa tidak dibenarkan.",
+      "quota": "Sebelum Mei 2026, kuota timbal balik ialah sehingga 200 teksi berlesen dari setiap negara. Mulai 4 Mei 2026, 100 lagi bagi setiap negara ditambah, menjadikan 300 bagi setiap negara. Sasaran ialah meningkat beransur-ansur kepada 500 bagi setiap negara.",
+      "area": "Teksi berlesen boleh mengambil penumpang di mana-mana dalam negara asal. Di negara asing, pengambilan melalui aplikasi hanya di lokasi ditetapkan. Teksi Singapura boleh menurunkan penumpang di Johor Bahru, Iskandar Puteri, Forest City, Kulai dan Senai; teksi Malaysia boleh menurunkan penumpang di mana-mana di Singapura. Melaka dan Genting Highlands tidak termasuk dalam kawasan rasmi yang diterbitkan.",
+      "grab": "GrabCar Pte Ltd menerima CRSOL pertama Singapura pada 30 April 2026. Grab hanya boleh mengatur perjalanan menggunakan teksi rentas sempadan berlesen; lesen ini tidak menghalalkan kereta PHC asing biasa.",
+      "premium": "Peluasan 2026 mengutamakan teksi lebih besar dan premium termasuk Standard 4-seater, Standard 6-seater dan Premium 6-seater. Kenderaan gaya limosin tidak layak secara automatik; ia mesti dilesenkan sebagai teksi rentas sempadan."
+    },
+    "id": {
+      "scheme": "Layanan point-to-point lintas batas berbayar Singapura–Malaysia terbatas pada taksi berizin yang terdaftar di Singapura atau Malaysia dalam Cross-Border Taxi Scheme. Mobil private-hire biasa tidak diizinkan.",
+      "quota": "Sebelum Mei 2026, kuota hingga 200 taksi berizin per negara. Mulai 4 Mei 2026 ditambah 100 per negara menjadi 300 per negara, dengan target bertahap 500 per negara.",
+      "area": "Taksi berizin boleh menjemput di mana saja di negara asalnya. Di negara lain, penjemputan lewat aplikasi terbatas pada titik yang ditetapkan. Taksi Singapura dapat menurunkan di Johor Bahru, Iskandar Puteri, Forest City, Kulai dan Senai; taksi Malaysia dapat menurunkan di mana saja di Singapura. Melaka dan Genting Highlands tidak termasuk area resmi yang dipublikasikan.",
+      "grab": "GrabCar Pte Ltd memperoleh CRSOL pertama Singapura pada 30 April 2026. Grab hanya dapat mengatur perjalanan dengan taksi lintas batas berizin; lisensi ini tidak melegalkan PHC asing biasa.",
+      "premium": "Ekspansi 2026 memprioritaskan taksi yang lebih besar dan premium: Standard 4-seater, Standard 6-seater dan Premium 6-seater. Kendaraan bergaya limusin tidak otomatis memenuhi syarat; harus berizin sebagai taksi lintas batas."
+    },
+    "ja": {
+      "scheme": "シンガポールとマレーシア間の有償越境P2P輸送は、Cross-Border Taxi Schemeで認可されたシンガポール登録・マレーシア登録のタクシーに限られます。一般のPHCは有償越境サービスを行えません。",
+      "quota": "2026年5月以前は各国最大200台でした。2026年5月4日から各国100台が追加され、当面は各国300台です。将来は各国500台まで段階的に増やす方針です。",
+      "area": "認可タクシーは自国ではどこでも乗客を乗せられます。相手国ではアプリによる乗車は指定地点に限られます。シンガポール側タクシーはJohor Bahru、Iskandar Puteri、Forest City、Kulai、Senaiで降車可能、マレーシア側タクシーはシンガポール内で降車可能です。MelakaとGenting Highlandsは公表区域に含まれません。",
+      "grab": "GrabCar Pte Ltdは2026年4月30日にシンガポール初のCRSOLを取得しました。Grabは認可越境タクシーのみを手配でき、一般の外国登録PHCが合法化されたわけではありません。",
+      "premium": "2026年の拡充はStandard 4-seater、Standard 6-seater、Premium 6-seaterなど大型・プレミアムタクシーを優先します。リムジン風車両だから自動的に対象になるわけではなく、越境タクシーとしての認可が必要です。"
+    },
+    "ko": {
+      "scheme": "싱가포르-말레이시아 간 유상 국경 간 P2P 운송은 Cross-Border Taxi Scheme에 허가된 싱가포르 및 말레이시아 등록 택시에 한정됩니다. 일반 PHC는 유상 국경 간 서비스를 제공할 수 없습니다.",
+      "quota": "2026년 5월 이전에는 국가별 최대 200대였습니다. 2026년 5월 4일부터 국가별 100대가 추가되어 300대가 되었고, 장기 목표는 국가별 500대입니다.",
+      "area": "허가 택시는 자국에서는 어디서나 승객을 태울 수 있습니다. 상대국에서는 앱 픽업이 지정 지점으로 제한됩니다. 싱가포르 택시는 Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai에서 하차 가능하고 말레이시아 택시는 싱가포르 어디서나 하차 가능합니다. Melaka와 Genting Highlands는 공표된 구역에 포함되지 않습니다.",
+      "grab": "GrabCar Pte Ltd는 2026년 4월 30일 싱가포르 최초의 CRSOL을 받았습니다. Grab은 허가된 국경 간 택시만 배차할 수 있으며 일반 외국 등록 PHC가 합법화된 것은 아닙니다.",
+      "premium": "2026년 확대는 Standard 4-seater, Standard 6-seater, Premium 6-seater 등 대형·프리미엄 택시를 우선합니다. 리무진형 차량이라고 자동 자격이 생기지 않으며 국경 간 택시로 승인되어야 합니다."
+    },
+    "th": {
+      "scheme": "บริการรับส่งแบบจุดต่อจุดข้ามพรมแดนสิงคโปร์–มาเลเซียที่เก็บค่าโดยสาร จำกัดเฉพาะแท็กซี่ที่ได้รับอนุญาตภายใต้ Cross-Border Taxi Scheme รถ PHC ทั่วไปไม่อนุญาต",
+      "quota": "ก่อน พ.ค. 2026 ประเทศละสูงสุด 200 คัน ตั้งแต่ 4 พ.ค. 2026 เพิ่มอีกประเทศละ 100 เป็น 300 คัน และมีเป้าหมายเพิ่มเป็น 500 คันต่อประเทศ",
+      "area": "รับผู้โดยสารได้ทุกที่ในประเทศของตน แต่ในอีกประเทศการรับผ่านแอปจำกัดเฉพาะจุดที่กำหนด แท็กซี่สิงคโปร์ส่งได้ใน Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; แท็กซี่มาเลเซียส่งได้ทั่วสิงคโปร์ Melaka และ Genting Highlands ไม่อยู่ในพื้นที่ที่ประกาศ",
+      "grab": "GrabCar Pte Ltd ได้ CRSOL ใบแรกเมื่อ 30 เม.ย. 2026 และใช้ได้เฉพาะแท็กซี่ข้ามพรมแดนที่ได้รับอนุญาต ไม่ได้ทำให้ PHC ต่างชาติทั่วไปถูกกฎหมาย",
+      "premium": "การขยายปี 2026 ให้ความสำคัญกับ Standard 4-seater, Standard 6-seater และ Premium 6-seater รถสไตล์ลิมูซีนต้องได้รับอนุญาตเป็นแท็กซี่ข้ามพรมแดน ไม่ได้มีสิทธิ์อัตโนมัติ"
+    },
+    "vi": {
+      "scheme": "Dịch vụ P2P xuyên biên giới có thu phí Singapore–Malaysia chỉ dành cho taxi được cấp phép trong Cross-Border Taxi Scheme; PHC thông thường không được phép",
+      "quota": "Trước tháng 5/2026 tối đa 200 taxi mỗi nước; từ 4/5/2026 thêm 100 mỗi nước thành 300, mục tiêu dần lên 500 mỗi nước",
+      "area": "Được đón khách ở bất kỳ đâu trong nước mình; ở nước bên kia, đón qua app chỉ tại điểm chỉ định. Taxi Singapore trả khách trong Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; taxi Malaysia trả khách ở bất kỳ đâu tại Singapore. Melaka và Genting Highlands không thuộc vùng công bố",
+      "grab": "GrabCar Pte Ltd nhận CRSOL đầu tiên ngày 30/4/2026; chỉ taxi xuyên biên giới được cấp phép mới được dùng, không hợp pháp hóa PHC nước ngoài thông thường",
+      "premium": "Năm 2026 ưu tiên Standard 4-seater, Standard 6-seater và Premium 6-seater. Xe kiểu limousine phải được phê duyệt và cấp phép như taxi xuyên biên giới"
+    },
+    "tl": {
+      "scheme": "Ang bayad na cross-border P2P service ay para lamang sa lisensiyadong taxi sa Cross-Border Taxi Scheme; hindi pinapayagan ang ordinaryong PHC",
+      "quota": "Bago Mayo 2026: hanggang 200 taxi bawat bansa. Mula 4 Mayo 2026: dagdag 100, kaya 300 bawat bansa, target na 500 bawat bansa",
+      "area": "Pickup kahit saan sa sariling bansa; sa kabilang bansa, app pickup sa designated points lamang. Singapore taxi: drop-off sa Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; Malaysian taxi: drop-off kahit saan sa Singapore. Hindi kasama ang Melaka at Genting Highlands",
+      "grab": "Nakuha ng GrabCar Pte Ltd ang unang CRSOL noong 30 Abril 2026; lisensiyadong cross-border taxi lamang ang maaaring gamitin, hindi ordinaryong foreign PHC",
+      "premium": "Priyoridad ang Standard 4-seater, Standard 6-seater at Premium 6-seater. Ang limousine-style vehicle ay kailangang lisensiyadong cross-border taxi"
+    },
+    "km": {
+      "scheme": "សេវា P2P ឆ្លងដែនគិតថ្លៃរវាងសិង្ហបុរី និងម៉ាឡេស៊ី អនុញ្ញាតតែតាក់ស៊ីមានអាជ្ញាប័ណ្ណក្រោម Cross-Border Taxi Scheme; PHC ធម្មតាមិនអនុញ្ញាត",
+      "quota": "មុនខែឧសភា 2026 មាន 200 តាក់ស៊ីក្នុងមួយប្រទេស; ចាប់ពី 4 ឧសភា 2026 បន្ថែម 100 ទៅជា 300 ហើយគោលដៅគឺ 500 ក្នុងមួយប្រទេស",
+      "area": "ទទួលអ្នកដំណើរបានគ្រប់ទីកន្លែងក្នុងប្រទេសខ្លួន; នៅប្រទេសម្ខាងទៀត app pickup មានតែចំណុចកំណត់។ តាក់ស៊ីសិង្ហបុរីដាក់អ្នកដំណើរនៅ Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; តាក់ស៊ីម៉ាឡេស៊ីដាក់បានគ្រប់ទីកន្លែងនៅសិង្ហបុរី។ Melaka និង Genting Highlands មិនស្ថិតក្នុងតំបន់ប្រកាស",
+      "grab": "GrabCar Pte Ltd ទទួល CRSOL ដំបូងនៅ 30 មេសា 2026; ប្រើបានតែតាក់ស៊ីឆ្លងដែនមានអាជ្ញាប័ណ្ណ",
+      "premium": "ឆ្នាំ 2026 អាទិភាព Standard 4-seater, Standard 6-seater, Premium 6-seater; រថយន្តបែប limousine ត្រូវមានអាជ្ញាប័ណ្ណជាតាក់ស៊ីឆ្លងដែន"
+    },
+    "lo": {
+      "scheme": "ບໍລິການ P2P ຂ້າມແດນແບບມີຄ່າຈ້າງ ຈຳກັດໃຫ້ສະເພາະ taxi ທີ່ມີໃບອະນຸຍາດໃນ Cross-Border Taxi Scheme; PHC ທົ່ວໄປບໍ່ອະນຸຍາດ",
+      "quota": "ກ່ອນ ພ.ค. 2026 ສູງສຸດ 200 ຄັນຕໍ່ປະເທດ; ຈາກ 4 ພ.ค. 2026 ເພີ່ມ 100 ເປັນ 300 ແລະເປົ້າໝາຍ 500 ຕໍ່ປະເທດ",
+      "area": "ຮັບຜູ້ໂດຍສານໄດ້ທຸກບ່ອນໃນປະເທດຂອງຕົນ; ໃນອີກປະເທດ app pickup ຈຳກັດຈຸດ. taxi ສິງກະໂປສົ່ງໄດ້ໃນ Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; taxi ມາເລເຊຍສົ່ງໄດ້ທົ່ວສິງກະໂປ. Melaka ແລະ Genting Highlands ບໍ່ຢູ່ໃນຂອບເຂດ",
+      "grab": "GrabCar Pte Ltd ໄດ້ CRSOL ຄັ້ງທຳອິດ 30 ເມສາ 2026; ໃຊ້ໄດ້ສະເພາະ taxi ຂ້າມແດນມີໃບອະນຸຍາດ",
+      "premium": "ປີ 2026 ເນັ້ນ Standard 4-seater, Standard 6-seater, Premium 6-seater; limousine-style ຕ້ອງມີໃບອະນຸຍາດ taxi ຂ້າມແດນ"
+    },
+    "ar": {
+      "scheme": "تقتصر خدمات P2P المدفوعة عبر الحدود بين سنغافورة وماليزيا على سيارات الأجرة المرخصة ضمن Cross-Border Taxi Scheme؛ سيارات PHC العادية غير مسموح بها",
+      "quota": "قبل مايو 2026 كان الحد 200 سيارة أجرة لكل دولة؛ من 4 مايو 2026 أضيفت 100 فأصبح 300 لكل دولة، والهدف 500 لكل دولة",
+      "area": "الالتقاط مسموح في أي مكان داخل البلد الأصلي، وفي البلد الآخر يقتصر الالتقاط عبر التطبيق على نقاط محددة. تاكسي سنغافورة ينزل الركاب في Johor Bahru وIskandar Puteri وForest City وKulai وSenai؛ تاكسي ماليزيا ينزل في أي مكان في سنغافورة. Melaka وGenting Highlands خارج النطاق المنشور",
+      "grab": "حصلت GrabCar Pte Ltd على أول CRSOL في 30 أبريل 2026؛ الخدمة فقط بسيارات أجرة عابرة للحدود مرخصة، وليس PHC أجنبية عادية",
+      "premium": "توسعة 2026 تعطي أولوية لـ Standard 4-seater وStandard 6-seater وPremium 6-seater. سيارة ليموزين لا تتأهل تلقائياً ويجب ترخيصها كتاكسي عابر للحدود"
+    },
+    "fa": {
+      "scheme": "خدمات پولی P2P فرامرزی سنگاپور–مالزی فقط برای تاکسی‌های مجاز Cross-Border Taxi Scheme است؛ PHC عادی مجاز نیست",
+      "quota": "قبل از مه ۲۰۲۶ تا ۲۰۰ تاکسی برای هر کشور؛ از ۴ مه ۲۰۲۶، ۱۰۰ تاکسی اضافه و جمعاً ۳۰۰ برای هر کشور، با هدف ۵۰۰",
+      "area": "در کشور خود از هر نقطه می‌توان مسافر سوار کرد؛ در کشور مقابل app pickup فقط نقاط تعیین‌شده است. تاکسی سنگاپور در Johor Bahru، Iskandar Puteri، Forest City، Kulai، Senai پیاده می‌کند؛ تاکسی مالزی در سراسر سنگاپور. Melaka وGenting Highlands در محدوده اعلامی نیست",
+      "grab": "GrabCar Pte Ltd در ۳۰ آوریل ۲۰۲۶ نخستین CRSOL را گرفت؛ فقط تاکسی فرامرزی مجاز قابل استفاده است و PHC خارجی عادی قانونی نمی‌شود",
+      "premium": "گسترش ۲۰۲۶ Standard 4-seater، Standard 6-seater وPremium 6-seater را در اولویت دارد؛ خودروی لیموزین باید مجوز تاکسی فرامرزی داشته باشد"
+    },
+    "ru": {
+      "scheme": "Платные трансграничные P2P-перевозки разрешены только лицензированным такси Cross-Border Taxi Scheme; обычные PHC не разрешены",
+      "quota": "До мая 2026: до 200 такси от каждой страны. С 4 мая 2026 добавлено по 100, итого 300 на страну; цель — 500 на страну",
+      "area": "В своей стране такси может забирать пассажиров где угодно; в другой стране app-pickup только в назначенных точках. Такси Сингапура высаживает в Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; малайзийское — в любом месте Сингапура. Melaka и Genting Highlands не входят в опубликованную зону",
+      "grab": "GrabCar Pte Ltd получила первую CRSOL 30 апреля 2026; разрешены только лицензированные трансграничные такси, а не обычные иностранные PHC",
+      "premium": "Расширение 2026 приоритизирует Standard 4-seater, Standard 6-seater и Premium 6-seater. Лимузин должен быть лицензирован как трансграничное такси"
+    },
+    "fr": {
+      "scheme": "Les services P2P transfrontaliers payants sont réservés aux taxis autorisés du Cross-Border Taxi Scheme; les PHC ordinaires ne sont pas autorisés",
+      "quota": "Avant mai 2026: jusqu’à 200 taxis par pays. Dès le 4 mai 2026: +100, soit 300 par pays, avec un objectif de 500",
+      "area": "Prise en charge partout dans le pays d’origine; dans l’autre pays, via application seulement aux points désignés. Taxis de Singapour: dépose à Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; taxis malaisiens: dépose partout à Singapour. Melaka et Genting Highlands ne sont pas dans la zone publiée",
+      "grab": "GrabCar Pte Ltd a reçu la première CRSOL le 30 avril 2026; seuls les taxis transfrontaliers autorisés peuvent être utilisés, pas les PHC étrangères ordinaires",
+      "premium": "L’extension 2026 privilégie Standard 4-seater, Standard 6-seater et Premium 6-seater. Un véhicule de type limousine doit être autorisé comme taxi transfrontalier"
+    },
+    "es": {
+      "scheme": "Los servicios P2P transfronterizos de pago están limitados a taxis autorizados del Cross-Border Taxi Scheme; los PHC ordinarios no están permitidos",
+      "quota": "Antes de mayo de 2026: hasta 200 taxis por país. Desde el 4 de mayo de 2026: +100, total 300 por país, con objetivo de 500",
+      "area": "Recogida en cualquier punto del país propio; en el otro país, por app solo en puntos designados. Taxi de Singapur: deja en Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; taxi malasio: deja en cualquier lugar de Singapur. Melaka y Genting Highlands no están en el área publicada",
+      "grab": "GrabCar Pte Ltd obtuvo la primera CRSOL el 30 de abril de 2026; solo taxis transfronterizos autorizados, no PHC extranjeras comunes",
+      "premium": "La ampliación 2026 prioriza Standard 4-seater, Standard 6-seater y Premium 6-seater. Un vehículo tipo limusina debe estar autorizado como taxi transfronterizo"
+    },
+    "hi": {
+      "scheme": "भुगतान वाले cross-border P2P परिवहन की अनुमति केवल Cross-Border Taxi Scheme की लाइसेंस प्राप्त टैक्सियों को है; सामान्य PHC को अनुमति नहीं",
+      "quota": "मई 2026 से पहले 200 टैक्सी प्रति देश; 4 मई 2026 से 100 अतिरिक्त, यानी 300 प्रति देश, लक्ष्य 500",
+      "area": "अपने देश में कहीं से भी pickup; दूसरे देश में app pickup केवल निर्धारित स्थानों से। Singapore टैक्सी Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai में drop-off; Malaysia टैक्सी Singapore में कहीं भी। Melaka और Genting Highlands प्रकाशित क्षेत्र में नहीं",
+      "grab": "GrabCar Pte Ltd को 30 अप्रैल 2026 पहला CRSOL मिला; केवल licensed cross-border taxi, सामान्य foreign PHC नहीं",
+      "premium": "2026 विस्तार में Standard 4-seater, Standard 6-seater, Premium 6-seater को प्राथमिकता; limousine-style वाहन को cross-border taxi लाइसेंस चाहिए"
+    },
+    "ta": {
+      "scheme": "கட்டண cross-border P2P சேவை Cross-Border Taxi Scheme உரிமம் பெற்ற டாக்ஸிகளுக்கே; சாதாரண PHC அனுமதி இல்லை",
+      "quota": "மே 2026க்கு முன் நாட்டுக்கு 200; 4 மே 2026 முதல் மேலும் 100, ஆக நாட்டுக்கு 300; இலக்கு 500",
+      "area": "தன் நாட்டில் எங்கும் pickup; மற்ற நாட்டில் app pickup குறிப்பிட்ட இடங்களில் மட்டும். Singapore taxi: Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai drop-off; Malaysia taxi: Singapore எங்கும். Melaka, Genting Highlands வெளியிடப்பட்ட பகுதியில் இல்லை",
+      "grab": "GrabCar Pte Ltd 30 ஏப்ரல் 2026 முதல் CRSOL பெற்றது; licensed cross-border taxi மட்டுமே, சாதாரண foreign PHC இல்லை",
+      "premium": "2026 விரிவாக்கம் Standard 4-seater, Standard 6-seater, Premium 6-seater-க்கு முன்னுரிமை; limousine-style vehicle cross-border taxi உரிமம் பெற வேண்டும்"
+    },
+    "ur": {
+      "scheme": "ادائیگی والی cross-border P2P سروس صرف Cross-Border Taxi Scheme کی لائسنس یافتہ ٹیکسیوں کے لیے ہے؛ عام PHC کی اجازت نہیں",
+      "quota": "مئی 2026 سے پہلے 200 ٹیکسی فی ملک؛ 4 مئی 2026 سے مزید 100، یعنی 300 فی ملک، ہدف 500",
+      "area": "اپنے ملک میں کہیں سے pickup؛ دوسرے ملک میں app pickup صرف مقررہ مقامات سے۔ Singapore taxi: Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai میں drop-off؛ Malaysia taxi: Singapore میں کہیں بھی۔ Melaka اور Genting Highlands شائع شدہ علاقے میں شامل نہیں",
+      "grab": "GrabCar Pte Ltd کو 30 اپریل 2026 پہلا CRSOL ملا؛ صرف licensed cross-border taxi، عام foreign PHC نہیں",
+      "premium": "2026 توسیع میں Standard 4-seater, Standard 6-seater, Premium 6-seater کو ترجیح؛ limousine-style گاڑی کو cross-border taxi لائسنس درکار ہے"
+    },
+    "nl": {
+      "scheme": "Betaalde cross-border P2P-diensten zijn alleen voor gelicentieerde taxi’s in het Cross-Border Taxi Scheme; gewone PHC’s zijn niet toegestaan",
+      "quota": "Vóór mei 2026: maximaal 200 taxi’s per land. Vanaf 4 mei 2026: +100, dus 300 per land, doel 500",
+      "area": "In eigen land overal ophalen; in het andere land app-pickup alleen op aangewezen punten. Singapore-taxi: afzetten in Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; Maleisische taxi: overal in Singapore. Melaka en Genting Highlands vallen buiten de gepubliceerde zone",
+      "grab": "GrabCar Pte Ltd kreeg op 30 april 2026 de eerste CRSOL; alleen gelicentieerde cross-border taxi’s, geen gewone buitenlandse PHC’s",
+      "premium": "De uitbreiding 2026 geeft prioriteit aan Standard 4-seater, Standard 6-seater en Premium 6-seater. Een limousine moet als cross-border taxi zijn vergund"
+    },
+    "pt": {
+      "scheme": "Serviços P2P transfronteiriços pagos são limitados a táxis licenciados no Cross-Border Taxi Scheme; PHCs comuns não são permitidos",
+      "quota": "Antes de maio de 2026: até 200 táxis por país. Desde 4 de maio de 2026: +100, total 300 por país, objetivo 500",
+      "area": "No país de origem, recolha em qualquer local; no outro país, recolha por app apenas em pontos designados. Táxi de Singapura: deixa em Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; táxi da Malásia: deixa em qualquer lugar de Singapura. Melaka e Genting Highlands não estão na área publicada",
+      "grab": "GrabCar Pte Ltd recebeu a primeira CRSOL em 30 de abril de 2026; apenas táxis transfronteiriços licenciados, não PHCs estrangeiros comuns",
+      "premium": "A expansão 2026 prioriza Standard 4-seater, Standard 6-seater e Premium 6-seater. Um veículo estilo limousine deve ser licenciado como táxi transfronteiriço"
+    },
+    "de": {
+      "scheme": "Bezahlte grenzüberschreitende P2P-Dienste sind nur für lizenzierte Taxis des Cross-Border Taxi Scheme erlaubt; normale PHCs sind nicht zugelassen",
+      "quota": "Vor Mai 2026: bis zu 200 Taxis je Land. Ab 4. Mai 2026: +100, also 300 je Land, Ziel 500",
+      "area": "Im Heimatland überall Abholung; im anderen Land App-Abholung nur an festgelegten Punkten. Singapur-Taxi: Absetzen in Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; Malaysia-Taxi: überall in Singapur. Melaka und Genting Highlands gehören nicht zum veröffentlichten Gebiet",
+      "grab": "GrabCar Pte Ltd erhielt am 30. April 2026 die erste CRSOL; nur lizenzierte grenzüberschreitende Taxis, keine normalen ausländischen PHCs",
+      "premium": "Die Erweiterung 2026 priorisiert Standard 4-seater, Standard 6-seater und Premium 6-seater. Ein Limousinenfahrzeug muss als grenzüberschreitendes Taxi zugelassen sein"
+    },
+    "it": {
+      "scheme": "I servizi P2P transfrontalieri a pagamento sono limitati ai taxi autorizzati nel Cross-Border Taxi Scheme; le normali PHC non sono consentite",
+      "quota": "Prima di maggio 2026: fino a 200 taxi per Paese. Dal 4 maggio 2026: +100, quindi 300 per Paese, obiettivo 500",
+      "area": "Nel Paese d’origine si può prendere il passeggero ovunque; nell’altro Paese il pickup via app è solo nei punti designati. Taxi di Singapore: drop-off a Johor Bahru, Iskandar Puteri, Forest City, Kulai, Senai; taxi malesi: drop-off ovunque a Singapore. Melaka e Genting Highlands non sono nell’area pubblicata",
+      "grab": "GrabCar Pte Ltd ha ottenuto la prima CRSOL il 30 aprile 2026; solo taxi transfrontalieri autorizzati, non normali PHC straniere",
+      "premium": "L’espansione 2026 privilegia Standard 4-seater, Standard 6-seater e Premium 6-seater. Un veicolo stile limousine deve essere autorizzato come taxi transfrontaliero"
+    }
+  },
+  "intent_triggers": {
+    "en": [
+      "foreign registered",
+      "Malaysian car",
+      "illegal vehicle",
+      "point to point",
+      "cross border",
+      "ride hail",
+      "impounded",
+      "enforcement",
+      "LTA",
+      "other cases",
+      "history",
+      "last 12 months",
+      "total impounded",
+      "taxi quota",
+      "how many taxis",
+      "where can taxi pick up",
+      "where can taxi drop off",
+      "Grab cross border",
+      "limousine taxi"
+    ],
+    "zh": [
+      "外国注册车辆",
+      "马来西亚车",
+      "非法车辆",
+      "点对点",
+      "跨境",
+      "网约车",
+      "扣押",
+      "执法",
+      "陆交局",
+      "其他案例",
+      "过去一年",
+      "累计扣押",
+      "出租车配额",
+      "多少辆出租车",
+      "哪里接客",
+      "哪里下客",
+      "Grab跨境",
+      "豪华出租车"
+    ],
+    "ms": [
+      "kenderaan berdaftar asing",
+      "kereta Malaysia",
+      "rentas sempadan",
+      "teksi",
+      "disita",
+      "penguatkuasaan",
+      "kuota teksi"
+    ],
+    "id": [
+      "kendaraan asing",
+      "mobil Malaysia",
+      "lintas batas",
+      "taksi",
+      "disita",
+      "penegakan",
+      "kuota taksi"
+    ]
+  },
+  "sources": {
+    "lta_2025_08_03": {
+      "date": "2025-08-03",
+      "publisher": "Land Transport Authority",
+      "title": "Clarification on Cross-Border Point-to-Point Transport Arrangements",
+      "url": "https://www.lta.gov.sg/content/ltagov/en/newsroom/2025/8/news-releases/LTA_media_statement_cross-border_p2ptransport.html"
+    },
+    "mot_2025_09_23": {
+      "date": "2025-09-23",
+      "publisher": "Ministry of Transport Singapore",
+      "title": "Written Reply on Cross-Border Ride-Hailing",
+      "url": "https://www.mot.gov.sg/news-resources/newsroom/written-reply-to-parliamentary-question-on-considerations-for-singapore-s-position-on-cross-border-ride-hailing/"
+    },
+    "mot_2025_10_15": {
+      "date": "2025-10-15",
+      "publisher": "Ministry of Transport Singapore",
+      "title": "Safeguarding Livelihoods of Singapore Point to Point Drivers",
+      "url": "https://www.mot.gov.sg/news-resources/newsroom/safeguarding-livelihoods-of-singapore-point-to-point-drivers/"
+    },
+    "mot_2025_joint": {
+      "date": "2025-12",
+      "publisher": "Ministry of Transport Singapore / Malaysia",
+      "title": "Joint Statement on Cross-border Taxi Scheme and Cross-border Bus Services",
+      "url": "https://www.mot.gov.sg/news-resources/newsroom/joint-statement-by-the-ministry-of-transport--singapore-and-ministry-of-transport--malaysia-on-the-cross-border-taxi-scheme-and-cross-border-bus-services/"
+    },
+    "mot_2026_04_30": {
+      "date": "2026-04-30",
+      "publisher": "Ministry of Transport Singapore / Malaysia",
+      "title": "Enhancements to Cross-Border Taxi Scheme",
+      "url": "https://www.mot.gov.sg/news-resources/newsroom/joint-statement-by-the-ministry-of-transport--singapore-and-ministry-of-transport--malaysia-on-the-enhancements-to-cross-border-taxi-scheme-to-benefit-travellers---and-facilitate-fairer-competition-between-transport-providers---/"
+    },
+    "lta_2026_04_30_grab": {
+      "date": "2026-04-30",
+      "publisher": "Land Transport Authority",
+      "title": "Award of First Cross-Border Ride-Hail Service Operator Licence",
+      "url": "https://www.lta.gov.sg/content/ltagov/en/newsroom/2026/4/news-releases/award-first-cross-border-ride-hail-service-operator-licence-to-enhance-cross-border-connectivity.html"
+    },
+    "lta_cross_border_current": {
+      "date": "2026-08-12",
+      "publisher": "Land Transport Authority",
+      "title": "Cross-Border Services",
+      "url": "https://www.lta.gov.sg/content/ltagov/en/getting_around/point_to_point_transport_and_cross_border_services/cross-border-services.html"
+    },
+    "lta_2026_06_25": {
+      "date": "2026-06-25",
+      "publisher": "Land Transport Authority",
+      "title": "Update for Malaysia-Registered Taxis Entering Singapore",
+      "url": "https://www.lta.gov.sg/content/ltagov/en/newsroom/2026/6/news-releases/update-for-malaysia-registered-taxis-entering-singapore.html"
+    },
+    "grab_2026_04_30": {
+      "date": "2026-04-30",
+      "publisher": "Grab Singapore",
+      "title": "Grab receives first Cross-Border Ride-Hail Service Operator Licence",
+      "url": "https://www.grab.com/sg/press/others/grab-receives-the-first-cross-border-ride-hail-service-operator-licence-and-will-soon-pilot-a-new-cross-border-taxi-booking-service/"
+    },
+    "media_2026_07_21_222": {
+      "date": "2026-07-21",
+      "publisher": "Mothership, citing LTA and Senior Minister of State Sun Xueling",
+      "title": "16 drivers caught; cumulative enforcement update",
+      "url": "https://mothership.sg/2026/07/illegal-cross-border-caught-singapore/",
+      "source_quality": "secondary report quoting named official/LTA statements"
+    }
+  }
+}

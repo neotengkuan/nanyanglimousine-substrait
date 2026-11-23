@@ -1,0 +1,710 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Nanyang Limousine",
+    "version": "1.0.0",
+    "description": "Booking and dispatch API for a chauffeured limousine company. Public endpoints let a customer browse the fleet, get an hourly fare estimate, request a booking and track it by reference. The /api/admin endpoints are the operator's dispatch board and require the X-Admin-Passcode header."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Same origin — the platform ingress routes /api to this backend."
+    }
+  ],
+  "tags": [
+    {
+      "name": "public",
+      "description": "Customer-facing endpoints. No authentication."
+    },
+    {
+      "name": "admin",
+      "description": "Operator dispatch board. Every operation requires the X-Admin-Passcode header."
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["public"],
+        "summary": "Readiness probe used by the platform.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "The service is up.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Health" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me": {
+      "get": {
+        "tags": ["public"],
+        "summary": "Report the signed-in user's identity as injected by the platform's auth proxy.",
+        "description": "Returns nulls when the request is anonymous (Google SSO off, a public path, or local development).",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Identity, or nulls when anonymous.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Me" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/company": {
+      "get": {
+        "tags": ["public"],
+        "summary": "Return the company's display name and contact details for the site header, footer and confirmation page.",
+        "operationId": "company",
+        "responses": {
+          "200": {
+            "description": "Company details.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CompanyInfo" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fleet": {
+      "get": {
+        "tags": ["public"],
+        "summary": "List the bookable vehicle classes with their rates and the fare rules the quote endpoint applies.",
+        "operationId": "fleet",
+        "responses": {
+          "200": {
+            "description": "The fleet and the current surcharge parameters.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/FleetOut" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quote": {
+      "post": {
+        "tags": ["public"],
+        "summary": "Price a chauffeured hire for a vehicle, a number of hours and a pickup time.",
+        "description": "Priced by the hour: hourly rate x hours, plus a flat airport meet-and-greet surcharge, plus a night percentage for pickups between 00:00 and 06:00. The pickup time is local wall-clock at the pickup point.",
+        "operationId": "quote",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/QuoteIn" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The itemised estimate.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QuoteOut" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/UnknownVehicle" },
+          "422": {
+            "description": "The requested hours are below the vehicle class minimum, or the body failed validation.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ValidationError" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bookings": {
+      "post": {
+        "tags": ["public"],
+        "summary": "Create a booking request and return the reference the customer uses to track it.",
+        "description": "The fare is quoted and stored with the booking at creation time. The booking starts in the pending status and waits for the operator to confirm it.",
+        "operationId": "createBooking",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BookingIn" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The booking was created.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BookingCreated" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/UnknownVehicle" },
+          "422": {
+            "description": "The hours are below the class minimum, the passengers exceed the vehicle's seats, the pickup time has already passed, or the body failed validation.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ValidationError" }
+              }
+            }
+          },
+          "503": {
+            "description": "Bookings are temporarily unavailable, or the booking could not be saved.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bookings/{reference}": {
+      "get": {
+        "tags": ["public"],
+        "summary": "Look a booking up by its reference for the customer's tracking page.",
+        "description": "The reference is the only credential, so the response carries the trip but never the customer's name, email, phone or the operator's notes.",
+        "operationId": "getBooking",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "description": "Booking reference, e.g. NL-7K2QMX. Case-insensitive.",
+            "schema": { "type": "string", "example": "NL-7K2QMX" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The booking as the customer sees it.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PublicBooking" }
+              }
+            }
+          },
+          "404": {
+            "description": "No booking with that reference.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "Bookings are temporarily unavailable.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/stats": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Counters for the dispatch board's headline tiles.",
+        "description": "Bookings by status, plus the number and value of non-cancelled pickups scheduled for today in the service timezone (UTC+8).",
+        "operationId": "adminStats",
+        "parameters": [{ "$ref": "#/components/parameters/AdminPasscode" }],
+        "responses": {
+          "200": {
+            "description": "Current counters.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AdminStats" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/IncorrectPasscode" },
+          "503": { "$ref": "#/components/responses/BoardOrDbUnavailable" }
+        }
+      }
+    },
+    "/api/admin/bookings": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List bookings for the dispatch board, optionally filtered to one status.",
+        "operationId": "adminBookings",
+        "parameters": [
+          { "$ref": "#/components/parameters/AdminPasscode" },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Restrict to one workflow status. Omit, or pass 'all', for every booking.",
+            "schema": { "$ref": "#/components/schemas/BookingStatus" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum rows to return, clamped to 1-500.",
+            "schema": { "type": "integer", "default": 200, "minimum": 1, "maximum": 500 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching bookings, soonest pickup first when filtered by status.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BookingList" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/IncorrectPasscode" },
+          "422": {
+            "description": "Unknown status value.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ValidationError" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/BoardOrDbUnavailable" }
+        }
+      }
+    },
+    "/api/admin/bookings/{booking_id}": {
+      "patch": {
+        "tags": ["admin"],
+        "summary": "Advance a booking's status and/or assign a chauffeur or an internal note.",
+        "description": "All fields are optional but at least one must be supplied. Setting driver_name or admin_notes to an empty string clears the value.",
+        "operationId": "adminUpdateBooking",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer" }
+          },
+          { "$ref": "#/components/parameters/AdminPasscode" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/StatusUpdate" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated booking, including the customer's contact details.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Booking" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/IncorrectPasscode" },
+          "404": {
+            "description": "No booking with that id.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown status value, or no fields to update.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ValidationError" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/BoardOrDbUnavailable" }
+        }
+      }
+    },
+    "/api/admin/verify": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Check that a passcode is valid, for the dispatch board's unlock screen.",
+        "operationId": "adminVerify",
+        "parameters": [{ "$ref": "#/components/parameters/AdminPasscode" }],
+        "responses": {
+          "204": { "description": "The passcode is valid." },
+          "401": { "$ref": "#/components/responses/IncorrectPasscode" },
+          "503": {
+            "description": "No ADMIN_PASSCODE has been configured on the app, so the dispatch board is closed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "AdminPasscode": {
+        "name": "X-Admin-Passcode",
+        "in": "header",
+        "required": true,
+        "description": "The operator passcode configured as ADMIN_PASSCODE on the app.",
+        "schema": { "type": "string" }
+      }
+    },
+    "responses": {
+      "UnknownVehicle": {
+        "description": "Unknown vehicle class.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "IncorrectPasscode": {
+        "description": "The passcode was missing or wrong.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "BoardOrDbUnavailable": {
+        "description": "The dispatch board is not configured on this app, or the database is unavailable.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": { "type": "string", "example": "ok" }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "The signed-in user's email, or null when anonymous."
+          },
+          "user": {
+            "type": "string",
+            "nullable": true,
+            "description": "The identity provider's opaque user id, or null when anonymous."
+          }
+        }
+      },
+      "CompanyInfo": {
+        "type": "object",
+        "required": ["name", "phone", "email", "currency"],
+        "properties": {
+          "name": { "type": "string", "example": "Nanyang Limousine" },
+          "phone": { "type": "string", "example": "+65 6100 0000" },
+          "email": { "type": "string", "format": "email", "example": "bookings@example.com" },
+          "currency": { "type": "string", "example": "SGD" }
+        }
+      },
+      "Vehicle": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "model_hint",
+          "seats",
+          "luggage",
+          "hourly_rate_cents",
+          "min_hours",
+          "highlights"
+        ],
+        "properties": {
+          "code": { "type": "string", "example": "executive", "description": "Stable identifier used by the quote and booking endpoints." },
+          "name": { "type": "string", "example": "Executive Sedan" },
+          "model_hint": { "type": "string", "example": "Mercedes-Benz E-Class or similar" },
+          "seats": { "type": "integer", "example": 3 },
+          "luggage": { "type": "integer", "example": 2 },
+          "hourly_rate_cents": { "type": "integer", "example": 9500 },
+          "min_hours": { "type": "number", "example": 3.0 },
+          "highlights": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "FleetOut": {
+        "type": "object",
+        "required": ["vehicles", "currency", "airport_surcharge_cents", "night_surcharge_pct"],
+        "properties": {
+          "vehicles": { "type": "array", "items": { "$ref": "#/components/schemas/Vehicle" } },
+          "currency": { "type": "string", "example": "SGD" },
+          "airport_surcharge_cents": { "type": "integer", "example": 3000 },
+          "night_surcharge_pct": { "type": "integer", "example": 15 }
+        }
+      },
+      "QuoteIn": {
+        "type": "object",
+        "required": ["vehicle_code", "hours", "pickup_at"],
+        "properties": {
+          "vehicle_code": { "type": "string", "example": "executive" },
+          "hours": { "type": "number", "minimum": 0.5, "maximum": 24, "example": 4 },
+          "pickup_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Local wall-clock pickup time at the pickup point.",
+            "example": "2026-12-01T19:30:00"
+          },
+          "airport_pickup": { "type": "boolean", "default": false }
+        }
+      },
+      "QuoteLineOut": {
+        "type": "object",
+        "required": ["label", "amount_cents"],
+        "properties": {
+          "label": { "type": "string", "example": "4 hours of hire at S$95.00/hour" },
+          "amount_cents": { "type": "integer", "example": 38000 }
+        }
+      },
+      "QuoteOut": {
+        "type": "object",
+        "required": [
+          "vehicle_code",
+          "hours",
+          "base_cents",
+          "total_cents",
+          "currency",
+          "lines",
+          "night_surcharge",
+          "notes"
+        ],
+        "properties": {
+          "vehicle_code": { "type": "string", "example": "executive" },
+          "hours": { "type": "number", "example": 4 },
+          "base_cents": { "type": "integer", "description": "Hourly rate x hours, before surcharges." },
+          "total_cents": { "type": "integer", "description": "Sum of every line." },
+          "currency": { "type": "string", "example": "SGD" },
+          "lines": { "type": "array", "items": { "$ref": "#/components/schemas/QuoteLineOut" } },
+          "night_surcharge": { "type": "boolean" },
+          "notes": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Human-readable caveats for the surcharges that applied."
+          }
+        }
+      },
+      "BookingIn": {
+        "type": "object",
+        "required": [
+          "customer_name",
+          "customer_email",
+          "customer_phone",
+          "vehicle_code",
+          "hours",
+          "pickup_at",
+          "pickup_location"
+        ],
+        "properties": {
+          "customer_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "customer_email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+          "customer_phone": { "type": "string", "minLength": 3, "maxLength": 40 },
+          "vehicle_code": { "type": "string", "example": "executive" },
+          "hours": { "type": "number", "minimum": 0.5, "maximum": 24 },
+          "pickup_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Local wall-clock pickup time; must not be in the past."
+          },
+          "pickup_location": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "dropoff_location": { "type": "string", "maxLength": 255, "nullable": true },
+          "passengers": { "type": "integer", "minimum": 1, "maximum": 12, "default": 1 },
+          "luggage": { "type": "integer", "minimum": 0, "maximum": 12, "default": 0 },
+          "airport_pickup": { "type": "boolean", "default": false },
+          "notes": { "type": "string", "maxLength": 1000, "nullable": true }
+        }
+      },
+      "BookingStatus": {
+        "type": "string",
+        "enum": ["pending", "confirmed", "in_progress", "completed", "cancelled"],
+        "description": "Workflow state of a booking."
+      },
+      "PublicBooking": {
+        "type": "object",
+        "description": "The customer's view of a booking. Deliberately excludes contact details and operator notes.",
+        "required": [
+          "reference",
+          "vehicle_code",
+          "vehicle_name",
+          "hours",
+          "pickup_at",
+          "pickup_location",
+          "passengers",
+          "luggage",
+          "airport_pickup",
+          "status",
+          "quoted_total_cents",
+          "currency",
+          "created_at"
+        ],
+        "properties": {
+          "reference": { "type": "string", "example": "NL-7K2QMX" },
+          "vehicle_code": { "type": "string", "example": "executive" },
+          "vehicle_name": { "type": "string", "example": "Executive Sedan" },
+          "hours": { "type": "number", "example": 3 },
+          "pickup_at": { "type": "string", "example": "2026-12-01T19:30:00" },
+          "pickup_location": { "type": "string" },
+          "dropoff_location": { "type": "string", "nullable": true },
+          "passengers": { "type": "integer" },
+          "luggage": { "type": "integer" },
+          "airport_pickup": { "type": "boolean" },
+          "notes": { "type": "string", "nullable": true },
+          "status": { "$ref": "#/components/schemas/BookingStatus" },
+          "quoted_total_cents": { "type": "integer" },
+          "currency": { "type": "string" },
+          "driver_name": { "type": "string", "nullable": true },
+          "created_at": { "type": "string", "example": "2026-11-23T10:00:00" }
+        }
+      },
+      "Booking": {
+        "type": "object",
+        "description": "Full booking record for the operator. Adds the customer's contact details and the internal note.",
+        "required": [
+          "id",
+          "reference",
+          "customer_name",
+          "customer_email",
+          "customer_phone",
+          "vehicle_code",
+          "vehicle_name",
+          "hours",
+          "pickup_at",
+          "pickup_location",
+          "passengers",
+          "luggage",
+          "airport_pickup",
+          "status",
+          "quoted_total_cents",
+          "currency",
+          "created_at"
+        ],
+        "properties": {
+          "id": { "type": "integer" },
+          "reference": { "type": "string", "example": "NL-7K2QMX" },
+          "customer_name": { "type": "string" },
+          "customer_email": { "type": "string", "format": "email" },
+          "customer_phone": { "type": "string" },
+          "vehicle_code": { "type": "string" },
+          "vehicle_name": { "type": "string" },
+          "hours": { "type": "number" },
+          "pickup_at": { "type": "string" },
+          "pickup_location": { "type": "string" },
+          "dropoff_location": { "type": "string", "nullable": true },
+          "passengers": { "type": "integer" },
+          "luggage": { "type": "integer" },
+          "airport_pickup": { "type": "boolean" },
+          "notes": { "type": "string", "nullable": true },
+          "status": { "$ref": "#/components/schemas/BookingStatus" },
+          "quoted_total_cents": { "type": "integer" },
+          "currency": { "type": "string" },
+          "driver_name": { "type": "string", "nullable": true },
+          "admin_notes": { "type": "string", "nullable": true },
+          "created_at": { "type": "string" }
+        }
+      },
+      "BookingCreated": {
+        "type": "object",
+        "required": ["reference", "status", "quoted_total_cents", "currency", "pickup_at", "vehicle_name"],
+        "properties": {
+          "reference": { "type": "string", "example": "NL-7K2QMX" },
+          "status": { "$ref": "#/components/schemas/BookingStatus" },
+          "quoted_total_cents": { "type": "integer" },
+          "currency": { "type": "string" },
+          "pickup_at": { "type": "string" },
+          "vehicle_name": { "type": "string" }
+        }
+      },
+      "BookingList": {
+        "type": "object",
+        "required": ["bookings", "total"],
+        "properties": {
+          "bookings": { "type": "array", "items": { "$ref": "#/components/schemas/Booking" } },
+          "total": { "type": "integer" }
+        }
+      },
+      "StatusUpdate": {
+        "type": "object",
+        "description": "At least one field must be supplied.",
+        "properties": {
+          "status": { "$ref": "#/components/schemas/BookingStatus" },
+          "driver_name": { "type": "string", "maxLength": 120, "nullable": true },
+          "admin_notes": { "type": "string", "maxLength": 2000, "nullable": true }
+        }
+      },
+      "AdminStats": {
+        "type": "object",
+        "required": [
+          "pending",
+          "confirmed",
+          "in_progress",
+          "trips_today",
+          "revenue_today_cents",
+          "currency"
+        ],
+        "properties": {
+          "pending": { "type": "integer" },
+          "confirmed": { "type": "integer" },
+          "in_progress": { "type": "integer" },
+          "trips_today": {
+            "type": "integer",
+            "description": "Non-cancelled pickups scheduled for today (service timezone, UTC+8)."
+          },
+          "revenue_today_cents": {
+            "type": "integer",
+            "description": "Sum of quoted fares for today's non-cancelled pickups."
+          },
+          "currency": { "type": "string" }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["detail"],
+        "properties": {
+          "detail": { "type": "string" }
+        }
+      },
+      "ValidationError": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "description": "Either a message string or, for body validation failures, a list of per-field errors.",
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": { "type": "string" },
+                    "loc": { "type": "array", "items": { "type": "string" } },
+                    "msg": { "type": "string" },
+                    "input": {}
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

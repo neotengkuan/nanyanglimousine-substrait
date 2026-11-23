@@ -1,0 +1,70 @@
+// Same-origin API client. The ingress routes /api to the backend, so every call uses a
+// relative path — never an absolute URL or VITE_API_URL.
+
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+async function request(path, { method = "GET", body, passcode, signal } = {}) {
+  const headers = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (passcode) headers["X-Admin-Passcode"] = passcode;
+
+  let res;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (err.name === "AbortError") throw err;
+    throw new ApiError("Could not reach the server. Check your connection and try again.", 0);
+  }
+
+  if (res.status === 204) return null;
+
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!res.ok) {
+    const detail = data?.detail;
+    const message =
+      typeof detail === "string"
+        ? detail
+        : Array.isArray(detail)
+        ? detail.map((d) => d.msg).filter(Boolean).join("; ") || "Request failed."
+        : "Something went wrong. Please try again.";
+    throw new ApiError(message, res.status);
+  }
+  return data;
+}
+
+export const api = {
+  company: () => request("/company"),
+  fleet: () => request("/fleet"),
+  policy: () => request("/policy"),
+  crossBorder: () => request("/cross-border"),
+  quote: (payload, signal) => request("/quote", { method: "POST", body: payload, signal }),
+  createBooking: (payload) => request("/bookings", { method: "POST", body: payload }),
+  getBooking: (reference) => request(`/bookings/${encodeURIComponent(reference)}`),
+
+  adminVerify: (passcode) => request("/admin/verify", { method: "POST", passcode }),
+  adminStats: (passcode) => request("/admin/stats", { passcode }),
+  adminBookings: (passcode, status) =>
+    request(`/admin/bookings${status && status !== "all" ? `?status=${status}` : ""}`, { passcode }),
+  adminUpdate: (passcode, id, payload) =>
+    request(`/admin/bookings/${id}`, { method: "PATCH", body: payload, passcode }),
+};

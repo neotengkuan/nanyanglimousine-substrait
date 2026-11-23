@@ -1,0 +1,32 @@
+# Build artifacts — never upload these
+node_modules/
+dist/
+build/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local env / secrets — never commit real values
+.env
+.env.local
+.env.*.local
+.env.development
+.env.test
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*.secret
+secrets/
+.substrait/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.log
+
+# Keep the public build-time frontend config (non-secret values only)
+!.env.production

@@ -1,0 +1,383 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../lib/api.js";
+import { formatTime, formatDate, money, hoursLabel, statusMeta } from "../lib/format.js";
+import { serviceLabel } from "../lib/labels.js";
+import { StatusPill, StatTile, Notice, Spinner, EmptyState } from "../components/ui.jsx";
+import { LockIcon, RefreshIcon, SearchIcon, ClockIcon, PinIcon, PhoneIcon, CarIcon } from "../components/Icons.jsx";
+
+const PASSCODE_KEY = "nl_admin_passcode";
+const TABS = ["all", "pending", "confirmed", "in_progress", "completed", "cancelled"];
+
+const NEXT_ACTION = {
+  pending: { to: "confirmed", label: "Confirm" },
+  confirmed: { to: "in_progress", label: "Dispatch" },
+  in_progress: { to: "completed", label: "Complete" },
+};
+
+function PasscodeGate({ onUnlock, initialError = "" }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState(initialError);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api.adminVerify(code);
+      onUnlock(code);
+    } catch (err) {
+      setError(err.status === 503 ? err.message : "Incorrect passcode.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-sm px-5 py-20">
+      <div className="card p-7">
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-ink-700 bg-ink-950/60 text-gold-400">
+          <LockIcon className="h-5 w-5" />
+        </div>
+        <h1 className="display mt-4 text-center text-2xl font-semibold text-bone-50">Dispatch board</h1>
+        <p className="mt-1 text-center text-sm text-bone-500">Staff access only.</p>
+        <form onSubmit={submit} className="mt-6 space-y-3">
+          <div>
+            <label htmlFor="passcode" className="label">
+              Passcode
+            </label>
+            <input
+              id="passcode"
+              type="password"
+              autoFocus
+              autoComplete="current-password"
+              className="field"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </div>
+          {error && <Notice kind="error">{error}</Notice>}
+          <button type="submit" disabled={busy || !code} className="btn-gold w-full">
+            {busy ? <Spinner className="h-4 w-4" /> : "Unlock"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
+  const [busy, setBusy] = useState(false);
+  const [driver, setDriver] = useState(booking.driver_name || "");
+  const [err, setErr] = useState("");
+
+  const patch = async (payload) => {
+    setBusy(true);
+    setErr("");
+    try {
+      const updated = await api.adminUpdate(passcode, booking.id, payload);
+      onUpdated(updated);
+    } catch (e) {
+      if (e.status === 401) onAuthError();
+      else setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const next = NEXT_ACTION[booking.status];
+  const meta = statusMeta(booking.status);
+
+  return (
+    <li className="card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="display text-base font-semibold tracking-wide text-gold-300">{booking.reference}</span>
+            <StatusPill status={booking.status} />
+          </div>
+          <p className="mt-1.5 text-sm font-medium text-bone-100">
+            {booking.vehicle_name}
+            <span className="font-normal text-bone-500">
+              {" · "}{serviceLabel(booking.service_type)}
+              {booking.hours > 0 ? ` · ${hoursLabel(booking.hours)}` : ""}
+              {" · "}{money(booking.quoted_total_cents, booking.currency)}
+            </span>
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="text-sm font-medium text-bone-100">{formatTime(booking.pickup_at)}</p>
+          <p className="text-xs text-bone-500">{formatDate(booking.pickup_at)}</p>
+        </div>
+      </div>
+
+      <div className="mt-3 grid gap-1.5 text-xs text-bone-400 sm:grid-cols-2">
+        <span className="flex items-start gap-1.5">
+          <PinIcon className="mt-px h-3.5 w-3.5 shrink-0 text-bone-500" />
+          <span className="truncate">{booking.pickup_location}</span>
+        </span>
+        <span className="flex items-start gap-1.5">
+          <PhoneIcon className="mt-px h-3.5 w-3.5 shrink-0 text-bone-500" />
+          <span className="truncate">
+            {booking.customer_name} · {booking.customer_phone}
+          </span>
+        </span>
+      </div>
+
+      {(booking.cross_border ||
+        booking.meet_and_greet ||
+        booking.infant_seat ||
+        booking.booster_seat ||
+        booking.bicycle_rack ||
+        booking.flight_number) && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {booking.cross_border && (
+            <span className="pill border-amber-400/40 bg-amber-400/10 text-amber-300">Cross-border</span>
+          )}
+          {booking.flight_number && (
+            <span className="pill border-ink-600 bg-ink-800/60 text-bone-300">Flight {booking.flight_number}</span>
+          )}
+          {booking.meet_and_greet && (
+            <span className="pill border-ink-600 bg-ink-800/60 text-bone-300">Meet &amp; Greet</span>
+          )}
+          {booking.infant_seat && (
+            <span className="pill border-ink-600 bg-ink-800/60 text-bone-300">Infant seat</span>
+          )}
+          {booking.booster_seat && (
+            <span className="pill border-ink-600 bg-ink-800/60 text-bone-300">Booster seat</span>
+          )}
+          {booking.bicycle_rack && (
+            <span className="pill border-ink-600 bg-ink-800/60 text-bone-300">Bicycle rack</span>
+          )}
+        </div>
+      )}
+
+      {booking.notes && (
+        <p className="mt-2 rounded-lg bg-ink-950/60 px-3 py-2 text-xs text-bone-400">
+          <span className="text-bone-500">Note: </span>
+          {booking.notes}
+        </p>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-ink-700/60 pt-3">
+        {next && (
+          <button type="button" onClick={() => patch({ status: next.to })} disabled={busy} className="btn-gold !px-3.5 !py-1.5 !text-xs">
+            {next.label}
+          </button>
+        )}
+        {booking.status !== "cancelled" && booking.status !== "completed" && (
+          <button
+            type="button"
+            onClick={() => patch({ status: "cancelled" })}
+            disabled={busy}
+            className="btn-ghost !px-3 !py-1.5 !text-xs"
+          >
+            Cancel
+          </button>
+        )}
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <input
+            aria-label={`Driver for ${booking.reference}`}
+            placeholder="Assign driver…"
+            className="field !w-36 !px-2.5 !py-1.5 !text-xs"
+            value={driver}
+            onChange={(e) => setDriver(e.target.value)}
+          />
+          <button
+            type="button"
+            onClick={() => patch({ driver_name: driver })}
+            disabled={busy || driver === (booking.driver_name || "")}
+            className="btn-ghost !px-3 !py-1.5 !text-xs"
+          >
+            Save
+          </button>
+        </div>
+      </div>
+
+      {booking.driver_name && (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-bone-500">
+          <CarIcon className="h-3.5 w-3.5" /> Chauffeur: <span className="text-bone-300">{booking.driver_name}</span>
+        </p>
+      )}
+      {err && <p className="mt-2 text-xs text-rose-300">{err}</p>}
+      {busy && <Spinner className="mt-2 h-3 w-3 text-gold-400" />}
+    </li>
+  );
+}
+
+export default function AdminPage() {
+  const [passcode, setPasscode] = useState(() => localStorage.getItem(PASSCODE_KEY) || "");
+  const [verified, setVerified] = useState(false);
+  const [booting, setBooting] = useState(() => Boolean(localStorage.getItem(PASSCODE_KEY)));
+  const [tab, setTab] = useState("all");
+  const [stats, setStats] = useState(null);
+  const [bookings, setBookings] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+
+  const load = useCallback(async (code, status) => {
+    setLoading(true);
+    setError("");
+    try {
+      const [s, b] = await Promise.all([api.adminStats(code), api.adminBookings(code, status)]);
+      setStats(s);
+      setBookings(b.bookings);
+      setVerified(true);
+      localStorage.setItem(PASSCODE_KEY, code);
+    } catch (err) {
+      if (err.status === 401) {
+        localStorage.removeItem(PASSCODE_KEY);
+        setVerified(false);
+        setError("Your passcode is no longer valid.");
+      } else {
+        setError(err.message);
+      }
+    } finally {
+      setLoading(false);
+      setBooting(false);
+    }
+  }, []);
+
+  // Auto-unlock with a stored passcode on first mount.
+  useEffect(() => {
+    if (passcode) load(passcode, "all");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Reload whenever the status tab changes, once unlocked.
+  useEffect(() => {
+    if (verified && passcode) load(passcode, tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  const refresh = () => passcode && load(passcode, tab);
+
+  const onUpdated = (updated) => {
+    setBookings((list) => list.map((b) => (b.id === updated.id ? updated : b)));
+    if (passcode) api.adminStats(passcode).then(setStats).catch(() => {});
+  };
+
+  const onAuthError = () => {
+    localStorage.removeItem(PASSCODE_KEY);
+    setVerified(false);
+    setError("Your passcode is no longer valid.");
+  };
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return bookings;
+    return bookings.filter((b) =>
+      [b.reference, b.customer_name, b.customer_phone, b.customer_email, b.pickup_location, b.driver_name || ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [bookings, query]);
+
+  if (booting) {
+    return (
+      <div className="flex justify-center py-24">
+        <Spinner className="h-6 w-6 text-gold-400" />
+      </div>
+    );
+  }
+
+  if (!verified) {
+    return (
+      <PasscodeGate
+        initialError={error}
+        onUnlock={(code) => {
+          setError("");
+          setPasscode(code);
+          load(code, tab);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">Operator</p>
+          <h1 className="display mt-1.5 text-3xl font-semibold text-bone-50">Dispatch board</h1>
+          <p className="mt-1 text-sm text-bone-500">
+            {stats
+              ? `${stats.pending} awaiting confirmation · ${stats.confirmed} confirmed · ${stats.in_progress} on the road`
+              : "Loading…"}
+          </p>
+        </div>
+        <button type="button" onClick={refresh} disabled={loading} className="btn-ghost !py-2">
+          {loading ? <Spinner className="h-4 w-4" /> : <RefreshIcon className="h-4 w-4" />}
+          Refresh
+        </button>
+      </div>
+
+      {error && <div className="mt-4"><Notice kind="error">{error}</Notice></div>}
+
+      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile label="Pending" value={stats?.pending ?? "—"} hint="Awaiting confirmation" accent="text-[#fab219]" />
+        <StatTile label="Confirmed" value={stats?.confirmed ?? "—"} hint="Ready to dispatch" />
+        <StatTile label="On the road" value={stats?.in_progress ?? "—"} hint="Currently in progress" />
+        <StatTile
+          label="Booked today"
+          value={stats ? money(stats.revenue_today_cents, stats.currency) : "—"}
+          hint={stats ? `${stats.trips_today} pickup${stats.trips_today === 1 ? "" : "s"} scheduled` : undefined}
+          accent="text-gold-300"
+        />
+      </div>
+
+      <div className="mt-7 flex flex-wrap items-center gap-3">
+        <div className="no-scrollbar flex flex-1 gap-1 overflow-x-auto rounded-xl border border-ink-700 bg-ink-900/60 p-1">
+          {TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={`whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                tab === t ? "bg-ink-700 text-bone-50" : "text-bone-400 hover:text-bone-200"
+              }`}
+            >
+              {t === "all" ? "All" : statusMeta(t).label}
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full sm:w-64">
+          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-bone-500" />
+          <input
+            aria-label="Search bookings"
+            className="field !pl-9 !py-2 !text-xs"
+            placeholder="Search reference, name, phone…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <ul className="mt-4 grid gap-3 lg:grid-cols-2">
+        {filtered.map((b) => (
+          <BookingRow
+            key={b.id}
+            booking={b}
+            passcode={passcode}
+            onUpdated={onUpdated}
+            onAuthError={onAuthError}
+          />
+        ))}
+      </ul>
+
+      {!loading && filtered.length === 0 && (
+        <div className="card mt-4">
+          <EmptyState
+            title={query ? "No bookings match that search" : "No bookings in this view"}
+            icon={query ? <SearchIcon className="h-6 w-6" /> : <ClockIcon className="h-6 w-6" />}
+          >
+            {query ? "Try a different reference or name." : "New requests will appear here as they come in."}
+          </EmptyState>
+        </div>
+      )}
+    </div>
+  );
+}

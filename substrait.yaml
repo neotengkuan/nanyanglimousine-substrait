@@ -1,0 +1,9 @@
+description: >
+  Booking and dispatch for a chauffeured limousine company. Customers browse the
+  fleet, get an instant fare estimate and request a car; the operator assigns
+  drivers and moves each trip through confirmation, pickup and completion.
+
+database: oceanbase
+# Skill/plugin version this app was last deployed with — stamped by
+# /substrait:deploy; do not edit by hand.
+scaffold_version: 2026.09.22.075110

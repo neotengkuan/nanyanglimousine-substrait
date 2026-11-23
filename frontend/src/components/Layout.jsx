@@ -1,0 +1,123 @@
+import { LogoMark, PhoneIcon, MailIcon } from "./Icons.jsx";
+import { Link } from "../lib/router.jsx";
+
+const DEMO_TAG = "class demo";
+
+export function Header({ navigate, path, company }) {
+  const nav = [
+    { to: "/", label: "Book" },
+    { to: "/track", label: "Track booking" },
+    { to: "/cross-border", label: "Cross-border" },
+    { to: "/admin", label: "Dispatch" },
+  ];
+
+  // The company name carries a "class demo" tag — the app is a demonstration build, not
+  // the live Nanyang Limousine booking system, and the label must be visible, not buried.
+  const name = company?.name ?? "Nanyang Limousine";
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-ink-800/90 bg-ink-950/85 backdrop-blur">
+      <div className="mx-auto flex max-w-6xl items-center gap-4 px-5 py-3 sm:px-8">
+        <Link to="/" navigate={navigate} className="flex items-center gap-2.5 text-gold-400">
+          <LogoMark className="h-9 w-9" />
+          <span className="leading-tight">
+            <span className="display block text-sm font-semibold tracking-wide text-bone-50">
+              {name} <span className="font-sans text-[10px] font-normal uppercase tracking-[0.14em] text-bone-500">({DEMO_TAG})</span>
+            </span>
+            <span className="block text-[10px] uppercase tracking-[0.2em] text-bone-500">Chauffeured hire</span>
+          </span>
+        </Link>
+
+        <nav className="ml-auto hidden items-center gap-0.5 sm:flex">
+          {nav.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              navigate={navigate}
+              className={`rounded-lg px-2.5 py-2 text-sm transition ${
+                path === item.to ? "text-bone-50" : "text-bone-400 hover:text-bone-200"
+              }`}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+
+        <a
+          href={`tel:${(company?.phone || "").replace(/\s/g, "")}`}
+          className="ml-auto inline-flex items-center gap-2 rounded-xl border border-gold-500/40 bg-gold-500/10 px-3 py-2 text-xs font-semibold text-gold-300 transition hover:bg-gold-500/15 sm:ml-0"
+        >
+          <PhoneIcon className="h-4 w-4" />
+          <span className="hidden lg:inline">{company?.phone || "Call us"}</span>
+        </a>
+      </div>
+
+      {/* Small screens get the nav on its own row — the header bar has no space for it. */}
+      <nav className="no-scrollbar flex items-center gap-1 overflow-x-auto border-t border-ink-800/70 px-5 py-1.5 sm:hidden">
+        {nav.map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            navigate={navigate}
+            className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm transition ${
+              path === item.to ? "bg-ink-800 text-bone-50" : "text-bone-400 hover:text-bone-200"
+            }`}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+    </header>
+  );
+}
+
+export function Footer({ navigate, company }) {
+  const name = company?.name ?? "Nanyang Limousine";
+
+  return (
+    <footer className="mt-auto border-t border-ink-800 bg-ink-950">
+      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 sm:flex-row sm:items-start sm:justify-between sm:px-8">
+        <div className="flex items-start gap-2.5 text-gold-500/80">
+          <LogoMark className="h-8 w-8 shrink-0" />
+          <div>
+            <p className="display text-sm font-semibold text-bone-200">
+              {name} <span className="font-sans text-[10px] font-normal uppercase tracking-[0.14em] text-bone-500">({DEMO_TAG})</span>
+            </p>
+            <p className="mt-0.5 text-xs text-bone-500">
+              {company?.legal_name ?? ""}
+              {company?.uen ? ` · UEN ${company.uen}` : ""}
+            </p>
+            {company?.address && <p className="mt-0.5 text-xs text-bone-500">{company.address}</p>}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2 text-sm text-bone-400">
+          {company?.phone && (
+            <a href={`tel:${company.phone.replace(/\s/g, "")}`} className="inline-flex items-center gap-1.5 hover:text-bone-100">
+              <PhoneIcon className="h-4 w-4 text-bone-500" /> {company.phone}
+            </a>
+          )}
+          {company?.email && (
+            <a href={`mailto:${company.email}`} className="inline-flex items-center gap-1.5 hover:text-bone-100">
+              <MailIcon className="h-4 w-4 text-bone-500" /> {company.email}
+            </a>
+          )}
+          <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs">
+            <Link to="/cross-border" navigate={navigate} className="text-bone-500 hover:text-bone-300">
+              Cross-border rules
+            </Link>
+            <Link to="/admin" navigate={navigate} className="text-bone-500 hover:text-bone-300">
+              Staff login
+            </Link>
+          </div>
+        </div>
+      </div>
+      <div className="border-t border-ink-900">
+        <p className="mx-auto max-w-6xl px-5 py-4 text-[11px] leading-relaxed text-bone-500 sm:px-8">
+          © {new Date().getFullYear()} {company?.legal_name ?? name}. Fares in SGD. Exact
+          quotations depend on route, timing, traffic, stops and trip details.
+        </p>
+      </div>
+    </footer>
+  );
+}
