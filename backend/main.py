@@ -267,8 +267,14 @@ class StatusUpdate(BaseModel):
 
 
 class CustomerMemoryRow(BaseModel):
-    """One memory row. The phone is masked — this view never returns a full number."""
+    """One memory row.
+
+    The number is shown masked. `phone_key` carries the digits needed to delete the row;
+    it is a primary key, not contact information, and the board needs it so a Delete
+    button can name the row it removes.
+    """
     phone_masked: str
+    phone_key: str
     customer_name: str | None
     usual_pickup: str | None
     preferred_vehicle: str | None
@@ -323,6 +329,7 @@ class ChatOut(BaseModel):
     reply: str
     booking: ChatBooking | None = None
     remembered: bool = False
+    forgotten: bool = False
     knowledge_used: dict
     memory_applied: bool
     model: str
@@ -704,6 +711,12 @@ async def chat_turn(body: ChatIn):
 
     booking_out: ChatBooking | None = None
     remembered = False
+    forgotten = False
+    save_attempted = False          # did the model actually try to save this turn?
+
+    # "Forget me" is honoured deterministically: a clear request does not depend on the
+    # model choosing the tool, and it needs the number the customer gave.
+    forget_requested = chat.wants_forgetting(latest_user)
     acted: set[str] = set()          # each tool may run at most once per turn
     booking_error: str | None = None
 
@@ -712,6 +725,25 @@ async def chat_turn(body: ChatIn):
     # model call create_booking a second time for the same trip — which charged the
     # customer twice. The transcript is the only cross-turn state, so it is what we scan.
     existing_reference = chat.reference_in_transcript([m.content for m in history])
+
+    # Forget-me, done up front so it cannot be talked out of by the model.
+    forget_note = ""
+    if forget_requested:
+        target = (body.phone or "").strip()
+        if not target:
+            forget_note = (
+                "To remove your details I need the phone number they were saved under. "
+                "Please give me that number."
+            )
+        else:
+            removed = await chat.delete_memory(target)
+            forgotten = removed
+            forget_note = (
+                "Done — I've deleted the details saved for that number. Nothing about you "
+                "is stored now, and I won't remember anything unless you ask me to again."
+                if removed
+                else "There were no details saved for that number, so there was nothing to delete."
+            )
 
     # Tool loop. The first pass lets the model act; if it acted, the request is re-sent so
     # it can phrase the result. Each tool may run at most once per turn: a second
@@ -800,6 +832,16 @@ async def chat_turn(body: ChatIn):
                     result = {"ok": False, "error": booking_error}
 
 
+            elif call.name == "forget_customer_memory":
+                target = call.arguments.get("phone") or body.phone or ""
+                try:
+                    removed = await chat.delete_memory(target)
+                    forgotten = removed
+                    result = {"ok": True, "deleted": removed,
+                              "note": "details deleted" if removed else "nothing was stored"}
+                except Exception:
+                    result = {"ok": False, "error": "the stored details could not be deleted"}
+
             elif call.name == "save_customer_memory":
                 # Consent gate: the model is told to ask first, and the server checks the
                 # customer's own last message too, so a model that skips the question
@@ -808,6 +850,7 @@ async def chat_turn(body: ChatIn):
                     result = {"ok": False,
                               "error": "the customer has not agreed to this yet — ask them first"}
                 else:
+                    save_attempted = True
                     try:
                         await chat.save_memory(
                             call.arguments.get("phone") or body.phone or "",
@@ -838,7 +881,16 @@ async def chat_turn(body: ChatIn):
             text = f"I couldn't create that booking: {booking_error}"
         else:
             text = "Sorry — could you say that again?"
-    elif booking_out and booking_out.reference not in text:
+
+    # A forget request is answered by the server, not left to the model to describe.
+    if forget_note:
+        text = forget_note
+    # Honesty guard: the model said it saved something but no save happened. Overwrite the
+    # claim rather than let it stand.
+    elif not remembered and chat.claims_saved(text) and not save_attempted:
+        text = chat.no_save_reply()
+
+    if booking_out and booking_out.reference not in text:
         # The reference must reach the customer — it is both their tracking key and how a
         # later turn knows the trip is already booked. A model that answers with only the
         # "awaiting confirmation" phrase would otherwise leave them without one.
@@ -848,6 +900,7 @@ async def chat_turn(body: ChatIn):
         reply=text,
         booking=booking_out,
         remembered=remembered,
+        forgotten=forgotten,
         knowledge_used={
             "fares": len(sel.fares),
             "vehicles": len(sel.vehicles),
@@ -918,6 +971,7 @@ async def admin_customer_memory():
         rows=[
             CustomerMemoryRow(
                 phone_masked=_mask_phone(r["phone"]),
+                phone_key=re.sub(r"\D", "", r["phone"] or ""),
                 customer_name=r["customer_name"],
                 usual_pickup=r["usual_pickup"],
                 preferred_vehicle=r["preferred_vehicle"],
@@ -927,6 +981,46 @@ async def admin_customer_memory():
             )
             for r in rows
         ],
+    )
+
+
+class MemoryDeleted(BaseModel):
+    deleted: bool
+    phone_masked: str
+
+
+class RetentionResult(BaseModel):
+    retention_months: int
+    cutoff: str
+    deleted: int
+
+
+@app.delete(
+    "/api/admin/customer-memory/{phone_digits}",
+    response_model=MemoryDeleted,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_delete_customer_memory(phone_digits: str):
+    """Delete one customer's memory row. Identified by the phone number it is keyed by."""
+    _require_db()
+    removed = await chat.delete_memory(phone_digits)
+    return MemoryDeleted(deleted=removed, phone_masked=_mask_phone(phone_digits))
+
+
+@app.post(
+    "/api/admin/customer-memory/purge",
+    response_model=RetentionResult,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_purge_customer_memory():
+    """Apply the retention rule now: remove rows unused for RETENTION_MONTHS."""
+    _require_db()
+    cutoff = chat.service_now() - timedelta(days=int(chat.RETENTION_MONTHS * 30.44))
+    removed = await chat.purge_stale_memory()
+    return RetentionResult(
+        retention_months=chat.RETENTION_MONTHS,
+        cutoff=_iso(cutoff),
+        deleted=removed,
     )
 
 

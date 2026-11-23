@@ -3,6 +3,7 @@ import { api } from "../lib/api.js";
 import { formatTime, formatDate, money, hoursLabel, statusMeta } from "../lib/format.js";
 import { serviceLabel } from "../lib/labels.js";
 import { StatusPill, StatTile, Notice, Spinner, EmptyState } from "../components/ui.jsx";
+import { UsersIcon } from "../components/Icons.jsx";
 import { LockIcon, RefreshIcon, SearchIcon, ClockIcon, PinIcon, PhoneIcon, CarIcon } from "../components/Icons.jsx";
 
 const PASSCODE_KEY = "nl_admin_passcode";
@@ -206,6 +207,130 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
   );
 }
 
+function MemoryPanel({ passcode, onAuthError }) {
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const d = await api.adminMemory(passcode);
+      setRows(d);
+    } catch (e) {
+      if (e.status === 401) onAuthError();
+      else setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }, [passcode, onAuthError]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const remove = async (row) => {
+    if (!window.confirm(
+      `Delete the saved details for ${row.phone_masked}? This cannot be undone.`
+    )) return;
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      const r = await api.adminDeleteMemory(passcode, row.phone_key);
+      setMsg(r.deleted ? `Deleted ${row.phone_masked}.` : `Nothing to delete for ${row.phone_masked}.`);
+      await load();
+    } catch (e) {
+      if (e.status === 401) onAuthError();
+      else setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const purge = async () => {
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      const r = await api.adminPurgeMemory(passcode);
+      setMsg(
+        `Removed ${r.deleted} record${r.deleted === 1 ? "" : "s"} unused since before ${r.cutoff.slice(0, 10)} (${r.retention_months}-month retention).`
+      );
+      await load();
+    } catch (e) {
+      if (e.status === 401) onAuthError();
+      else setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="mt-10">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">Chat memory</p>
+          <h2 className="display mt-1.5 text-xl font-semibold text-bone-50">Saved customer details</h2>
+          <p className="mt-1 max-w-lg text-xs leading-relaxed text-bone-500">
+            What the booking assistant remembers, saved only when a customer agreed. Numbers
+            are shown masked. Records unused for 12 months are removed by the retention rule.
+          </p>
+        </div>
+        <button type="button" onClick={purge} disabled={busy} className="btn-ghost !py-2 !text-xs">
+          Apply retention now
+        </button>
+      </div>
+
+      {msg && <div className="mt-3"><Notice kind="success">{msg}</Notice></div>}
+      {err && <div className="mt-3"><Notice kind="error">{err}</Notice></div>}
+
+      {rows && rows.rows.length === 0 && (
+        <div className="card mt-3">
+          <EmptyState title="Nothing saved yet" icon={<UsersIcon className="h-6 w-6" />}>
+            A row appears here only after a customer asks the assistant to remember them.
+          </EmptyState>
+        </div>
+      )}
+
+      {rows && rows.rows.length > 0 && (
+        <div className="card mt-3 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-ink-700/70 text-[11px] uppercase tracking-[0.14em] text-bone-500">
+                <th className="px-4 py-2.5 font-semibold">Phone</th>
+                <th className="px-4 py-2.5 font-semibold">Name</th>
+                <th className="px-4 py-2.5 font-semibold">Usual pickup</th>
+                <th className="px-4 py-2.5 font-semibold">Vehicle</th>
+                <th className="px-4 py-2.5 font-semibold">Consented</th>
+                <th className="px-4 py-2.5" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.rows.map((r) => (
+                <tr key={r.phone_key} className="border-b border-ink-800/60 last:border-0">
+                  <td className="whitespace-nowrap px-4 py-2.5 tabular-nums text-bone-200">{r.phone_masked}</td>
+                  <td className="px-4 py-2.5 text-bone-300">{r.customer_name || "—"}</td>
+                  <td className="px-4 py-2.5 text-bone-400">{r.usual_pickup || "—"}</td>
+                  <td className="px-4 py-2.5 text-bone-400">{r.preferred_vehicle || "—"}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-xs text-bone-500">{r.consent_at.slice(0, 10)}</td>
+                  <td className="px-4 py-2.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() => remove(r)}
+                      disabled={busy}
+                      className="btn-ghost !border-rose-500/40 !px-3 !py-1.5 !text-xs !text-rose-300 hover:!bg-rose-500/10"
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+
 export default function AdminPage() {
   const [passcode, setPasscode] = useState(() => localStorage.getItem(PASSCODE_KEY) || "");
   const [verified, setVerified] = useState(false);
@@ -378,6 +503,8 @@ export default function AdminPage() {
           </EmptyState>
         </div>
       )}
+
+      <MemoryPanel passcode={passcode} onAuthError={onAuthError} />
     </div>
   );
 }

@@ -419,6 +419,115 @@
         ]
       }
     },
+    "/api/admin/customer-memory/{phone_digits}": {
+      "delete": {
+        "summary": "Admin Delete Customer Memory",
+        "description": "Delete one customer's memory row. Identified by the phone number it is keyed by.",
+        "operationId": "admin_delete_customer_memory_api_admin_customer_memory__phone_digits__delete",
+        "parameters": [
+          {
+            "name": "phone_digits",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Phone Digits"
+            }
+          },
+          {
+            "name": "x-admin-passcode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Passcode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryDeleted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/admin/customer-memory/purge": {
+      "post": {
+        "summary": "Admin Purge Customer Memory",
+        "description": "Apply the retention rule now: remove rows unused for RETENTION_MONTHS.",
+        "operationId": "admin_purge_customer_memory_api_admin_customer_memory_purge_post",
+        "parameters": [
+          {
+            "name": "x-admin-passcode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Passcode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/admin/bookings": {
       "get": {
         "summary": "Admin Bookings",
@@ -1199,6 +1308,11 @@
             "title": "Remembered",
             "default": false
           },
+          "forgotten": {
+            "type": "boolean",
+            "title": "Forgotten",
+            "default": false
+          },
           "knowledge_used": {
             "additionalProperties": true,
             "type": "object",
@@ -1469,6 +1583,10 @@
             "type": "string",
             "title": "Phone Masked"
           },
+          "phone_key": {
+            "type": "string",
+            "title": "Phone Key"
+          },
           "customer_name": {
             "anyOf": [
               {
@@ -1518,6 +1636,7 @@
         "type": "object",
         "required": [
           "phone_masked",
+          "phone_key",
           "customer_name",
           "usual_pickup",
           "preferred_vehicle",
@@ -1526,7 +1645,7 @@
           "updated_at"
         ],
         "title": "CustomerMemoryRow",
-        "description": "One memory row. The phone is masked \u2014 this view never returns a full number."
+        "description": "One memory row.\n\nThe number is shown masked. `phone_key` carries the digits needed to delete the row;\nit is a primary key, not contact information, and the board needs it so a Delete\nbutton can name the row it removes."
       },
       "FleetOut": {
         "properties": {
@@ -1637,6 +1756,24 @@
           "user"
         ],
         "title": "Me"
+      },
+      "MemoryDeleted": {
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted"
+          },
+          "phone_masked": {
+            "type": "string",
+            "title": "Phone Masked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted",
+          "phone_masked"
+        ],
+        "title": "MemoryDeleted"
       },
       "PolicyOut": {
         "properties": {
@@ -1995,6 +2132,29 @@
           "exact_quote_note"
         ],
         "title": "QuoteOut"
+      },
+      "RetentionResult": {
+        "properties": {
+          "retention_months": {
+            "type": "integer",
+            "title": "Retention Months"
+          },
+          "cutoff": {
+            "type": "string",
+            "title": "Cutoff"
+          },
+          "deleted": {
+            "type": "integer",
+            "title": "Deleted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "retention_months",
+          "cutoff",
+          "deleted"
+        ],
+        "title": "RetentionResult"
       },
       "ServiceType": {
         "properties": {

@@ -35,6 +35,7 @@ import knowledge
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "google/gemini-3.5-flash-lite"
 
+RETENTION_MONTHS = 12    # a memory row unused for this long is removed
 MAX_TURNS = 30           # keep a runaway transcript bounded
 MAX_CHARS = 4000         # per message
 
@@ -58,6 +59,10 @@ Rules you must follow:
 To create a booking you need: the customer's name, a phone number, and the pickup
 location (plus the service type and pickup time). When you have them, call
 create_booking. Do not call it piecemeal or with placeholders.
+
+FORGETTING: if the customer asks to be forgotten, or to delete what you have stored
+about them, call forget_customer_memory. Never claim details were deleted unless that
+tool returns success.
 
 MEMORY: You may offer to remember the customer's name, usual pickup and preferred
 vehicle for next time. Only call save_customer_memory after the customer has clearly
@@ -123,6 +128,89 @@ _AFFIRMATIVES = ("yes", "yeah", "yep", "sure", "ok", "okay", "please do", "go ah
 # Phrases that express agreement regardless of what else is in the sentence.
 _CONSENT_PHRASES = ("remember it", "remember that", "remember this", "save it",
                     "save that", "go ahead", "please do", "that's fine", "thats fine")
+
+
+# Phrases that assert a save happened. When no save actually occurred these must be
+# overwritten — the assistant said "I've noted that down" with remembered:false.
+_SAVED_CLAIM_RE = re.compile(
+    r"\b(i'?ve |i have |we'?ve |we have )?"
+    r"(saved|noted|stored|remembered|recorded|kept|updated)\b"
+    r"( (that|it|this|those|these|your|the))?(\s+(down|away|for you|to your profile|in your profile"
+    r"|your details|your information|that information|that info))?",
+    re.IGNORECASE,
+)
+
+
+# A claim must not be read out of a NEGATED sentence: "the booking could not be saved"
+# and "nothing was saved" are the opposite of a claim.
+_NEGATION_RE = re.compile(
+    r"\b(not|cannot|can'?t|couldn'?t|could not|wasn'?t|was not|weren'?t|werenot|"
+    r"nothing|unable|failed|sorry|didn'?t)\b",
+    re.IGNORECASE,
+)
+
+
+def _sentence_around(text: str, start: int, end: int) -> str:
+    left = max(text.rfind(".", 0, start), text.rfind("!", 0, start), text.rfind("\n", 0, start))
+    right_candidates = [i for i in (text.find(".", end), text.find("!", end), text.find("\n", end)) if i != -1]
+    right = min(right_candidates) if right_candidates else len(text)
+    return text[left + 1:right]
+
+
+def claims_saved(text: str) -> bool:
+    """True when the reply asserts that something was saved or noted.
+
+    Negated sentences ("could not be saved", "nothing was saved") do not count.
+    """
+    if not text:
+        return False
+    for match in _SAVED_CLAIM_RE.finditer(text):
+        sentence = _sentence_around(text, match.start(), match.end())
+        if not _NEGATION_RE.search(sentence):
+            return True
+    return False
+
+
+def no_save_reply() -> str:
+    """What to say when the model claimed a save that did not happen."""
+    return (
+        "Just to be clear: nothing was saved. I can remember your name, usual pickup and "
+        "preferred vehicle for next time, but only if you tell me you'd like me to — say "
+        "\"yes, save that\" and I will."
+    )
+
+
+# "forget me" / "forget my details", but NOT "don't forget my booking" — a reassuring
+# sentence must never delete a customer's stored details.
+# "forget me" / "forget my details", but NOT "don't forget my booking" — a reassuring
+# sentence must never delete a customer's stored details. Detect the phrasing, then
+# reject it when it is negated.
+_FORGET_RE = re.compile(
+    r"\b(forget (me|my (details|data|information|info|record|profile))"
+    r"|delete (my|the|all my) (details|data|information|info|record|profile)"
+    r"|remove (my|the|all my) (details|data|information|info|record|profile)"
+    r"|erase (my|the) (details|data|information|info|record|profile)"
+    r"|stop remembering (me|my)|don'?t remember me|have me forgotten"
+    r"|delete what you (know|have) about me)\b",
+    re.IGNORECASE,
+)
+
+_NEGATED_BEFORE_RE = re.compile(r"(don'?t|do not|not|never|won'?t|shouldn'?t|mustn'?t)\s+$", re.IGNORECASE)
+
+
+def wants_forgetting(text: str) -> bool:
+    """True when the customer is clearly asking for their stored details to be removed.
+
+    A negated request ("don't forget my booking") is not a request.
+    """
+    if not text:
+        return False
+    for match in _FORGET_RE.finditer(text):
+        preceding = text[max(0, match.start() - 20):match.start()]
+        if _NEGATED_BEFORE_RE.search(preceding):
+            continue
+        return True
+    return False
 
 
 def consent_given(text: str) -> bool:
@@ -250,12 +338,57 @@ async def load_memory(phone: str) -> dict[str, Any] | None:
         return None
     if not row:
         return None
+    # Remember that the record was just used, so retention measures inactivity rather
+    # than creation. Failure here must not break the lookup.
+    try:
+        await db.execute(
+            "UPDATE customer_memory SET last_used_at = %s WHERE phone = %s",
+            (service_now(), key),
+        )
+    except Exception:
+        pass
     return {
         "phone": row["phone"],
         "name": row["customer_name"],
         "usual_pickup": row["usual_pickup"],
         "preferred_vehicle": row["preferred_vehicle"],
     }
+
+
+def service_now() -> datetime:
+    """Wall-clock in the service timezone (Singapore, UTC+8), naive.
+
+    The database writes created_at/updated_at in its own clock; mixing in UTC from the
+    container put two times eight hours apart in one row.
+    """
+    return datetime.now(dt_timezone(timedelta(hours=8))).replace(tzinfo=None, microsecond=0)
+
+
+async def delete_memory(phone: str) -> bool:
+    """Remove the memory row for a number. True if a row was actually deleted."""
+    key = _normalise_phone(phone)
+    if not key or not db.is_ready():
+        return False
+    affected = await db.execute("DELETE FROM customer_memory WHERE phone = %s", (key,))
+    return bool(affected)
+
+
+async def purge_stale_memory(months: int = RETENTION_MONTHS) -> int:
+    """Delete rows unused for `months`. Returns how many were removed.
+
+    "Unused" is measured from last_used_at, falling back to updated_at/created_at for
+    rows written before that column existed.
+    """
+    if not db.is_ready():
+        return 0
+    cutoff = service_now() - timedelta(days=int(months * 30.44))
+    return await db.execute(
+        """
+        DELETE FROM customer_memory
+        WHERE COALESCE(last_used_at, updated_at, created_at) < %s
+        """,
+        (cutoff,),
+    )
 
 
 async def save_memory(
@@ -273,7 +406,7 @@ async def save_memory(
     # Match the database's clock. created_at/updated_at come from the DB, so writing
     # consent_at from the container's UTC clock would put two times eight hours apart in
     # the same row. The service timezone is Singapore (UTC+8).
-    now = datetime.now(dt_timezone(timedelta(hours=8))).replace(tzinfo=None, microsecond=0)
+    now = service_now()
     await db.execute(
         """
         INSERT INTO customer_memory (phone, customer_name, usual_pickup, preferred_vehicle, consent_at)
@@ -412,6 +545,21 @@ TOOLS = [
                     "notes": {"type": "string"},
                 },
                 "required": ["customer_name", "customer_phone", "service_type", "vehicle_key", "pickup_at", "pickup_location"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "forget_customer_memory",
+            "description": (
+                "Delete everything saved about this customer, when they ask to be forgotten "
+                "or to have their stored details removed. Use the phone number they gave."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"phone": {"type": "string"}},
+                "required": ["phone"],
             },
         },
     },

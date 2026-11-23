@@ -683,8 +683,10 @@ def test_memory_endpoint_masks_phone_numbers(monkeypatch):
     assert body["total"] == 1
     row = body["rows"][0]
     assert row["phone_masked"] == "•••• 7788"
-    # The full number must appear nowhere in the response.
-    assert "91237788" not in str(body)
+    # The delete key is the primary key, deliberately present so a Delete button can
+    # name its row; the masked display never shows it.
+    assert row["phone_key"] == "6591237788"
+    assert "91237788" not in row["phone_masked"]
     assert row["customer_name"] == "Wei Ming"
 
 
@@ -738,3 +740,235 @@ async def test_consent_timestamp_matches_the_service_timezone(monkeypatch):
     # Within a minute of Singapore time, and well clear of UTC.
     assert abs((written - singapore_now).total_seconds()) < 60
     assert abs((written - utc_now).total_seconds()) > 3600, "timestamp is still UTC"
+
+
+# ===================================================== bug 2: no false "saved" claim
+
+
+def test_claim_detector_ignores_negations():
+    assert chat.claims_saved("I've noted that down!")
+    assert chat.claims_saved("Got it, I saved those details to your profile.")
+    assert not chat.claims_saved("I could not save that.")
+    assert not chat.claims_saved("nothing was saved.")
+    assert not chat.claims_saved("Sorry, I was unable to store that.")
+    assert not chat.claims_saved("Request received, awaiting staff confirmation.")
+
+
+def test_false_save_claim_is_overwritten(monkeypatch):
+    """The model says it saved, no save happened — the reply must say nothing was saved."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+
+    async def fake_call(messages, *, allow_tools=True):
+        # No tool call, and a lie in the text.
+        return chat.ModelReply(text="I've noted that down for you!")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+
+    client = TestClient(main.app)
+    body = client.post("/api/chat", json={
+        "messages": [{"role": "user", "content": "my usual pickup is Orchard"}]}).json()
+
+    assert body["remembered"] is False
+    assert "nothing was saved" in body["reply"].lower(), body["reply"]
+    assert "noted that down" not in body["reply"].lower()
+
+
+def test_real_save_is_not_overwritten(monkeypatch):
+    """When the save genuinely happened, the reply is left alone."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    turn = {"n": 0}
+
+    async def fake_call(messages, *, allow_tools=True):
+        turn["n"] += 1
+        if turn["n"] == 1:
+            return chat.ModelReply(text="", tool_calls=[chat.ToolCall("save_customer_memory", {
+                "phone": "+65 9111 2222", "name": "Mei Ling",
+                "usual_pickup": "3 Pickering Street", "preferred_vehicle": "mercedes_v_series"})])
+        return chat.ModelReply(text="I've saved those details for next time.")
+
+    async def fake_execute(sql, args=()):
+        return 1
+
+    async def fake_fetch_one(sql, args=()):
+        return None
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "fetch_one", fake_fetch_one)
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "yes, save that"}],
+        "phone": "+65 9111 2222"}).json()
+
+    assert body["remembered"] is True
+    assert "saved those details" in body["reply"].lower()
+    assert "nothing was saved" not in body["reply"].lower()
+
+
+# ================================================================ (1) forget me
+
+
+def test_forget_detection():
+    assert chat.wants_forgetting("please forget me")
+    assert chat.wants_forgetting("can you delete my details?")
+    assert chat.wants_forgetting("I want you to remove my information")
+    assert not chat.wants_forgetting("what's the price to the airport?")
+    assert not chat.wants_forgetting("don't forget my booking")
+
+
+def test_forget_me_deletes_the_row(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    deleted = []
+
+    async def fake_execute(sql, args=()):
+        if sql.strip().upper().startswith("DELETE"):
+            deleted.append(args[0])
+            return 1
+        return 1
+
+    async def fake_call(messages, *, allow_tools=True):
+        return chat.ModelReply(text="I've deleted everything.")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "Please forget me and delete my details"}],
+        "phone": "+65 9555 1234"}).json()
+
+    assert deleted == ["+6595551234"], "the row must be deleted by normalised number"
+    assert body["forgotten"] is True
+    assert "deleted" in body["reply"].lower()
+
+
+def test_forget_me_without_a_number_asks_for_one(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+
+    async def fake_call(messages, *, allow_tools=True):
+        return chat.ModelReply(text="ok")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "forget me"}]}).json()
+
+    assert body["forgotten"] is False
+    assert "phone number" in body["reply"].lower()
+
+
+# ======================================================= (2) admin Delete button
+
+
+def test_admin_can_delete_one_memory_row(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("ADMIN_PASSCODE", "pw")
+    monkeypatch.setattr(main, "ADMIN_PASSCODE", "pw", raising=False)
+    deleted = []
+
+    async def fake_execute(sql, args=()):
+        if sql.strip().upper().startswith("DELETE"):
+            deleted.append(args[0])
+            return 1
+        return 0
+
+    monkeypatch.setattr(main.db, "execute", fake_execute)
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+
+    client = TestClient(main.app)
+    r = client.delete("/api/admin/customer-memory/6595551234", headers={"X-Admin-Passcode": "pw"})
+    assert r.status_code == 200
+    assert r.json()["deleted"] is True
+    assert r.json()["phone_masked"] == "•••• 1234"
+    assert deleted == ["6595551234"]
+
+    # Passcode still required.
+    assert client.delete("/api/admin/customer-memory/6595551234").status_code == 401
+
+
+# ========================================================== (3) retention rule
+
+
+def test_retention_purges_rows_unused_for_12_months(monkeypatch):
+    import main
+    from datetime import timedelta
+
+    captured = {}
+
+    async def fake_execute(sql, args=()):
+        captured["sql"] = sql
+        captured["cutoff"] = args[0]
+        return 4
+
+    monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+
+    removed = __import__("asyncio").run(chat.purge_stale_memory())
+    assert removed == 4
+
+    expected = chat.service_now() - timedelta(days=int(chat.RETENTION_MONTHS * 30.44))
+    assert abs((captured["cutoff"] - expected).total_seconds()) < 5
+    # Inactivity, not creation date.
+    assert "last_used_at" in captured["sql"]
+    assert "created_at <" not in captured["sql"]
+
+
+def test_retention_is_twelve_months():
+    assert chat.RETENTION_MONTHS == 12
+
+
+def test_lookup_refreshes_last_used(monkeypatch):
+    """A row the customer keeps using must not age out."""
+    writes = []
+
+    async def fake_execute(sql, args=()):
+        writes.append((sql, args))
+        return 1
+
+    async def fake_fetch_one(sql, args=()):
+        return {"phone": args[0], "customer_name": "Mei Ling",
+                "usual_pickup": "3 Pickering Street", "preferred_vehicle": "mercedes_v_series",
+                "consent_at": None}
+
+    monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "fetch_one", fake_fetch_one)
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+
+    __import__("asyncio").run(chat.load_memory("+65 9555 1234"))
+    assert any("last_used_at" in s and s.strip().upper().startswith("UPDATE") for s, _ in writes)
+
+
+def test_purge_endpoint_requires_passcode_and_reports(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("ADMIN_PASSCODE", "pw")
+    monkeypatch.setattr(main, "ADMIN_PASSCODE", "pw", raising=False)
+
+    async def fake_execute(sql, args=()):
+        return 2
+
+    monkeypatch.setattr(main.db, "execute", fake_execute)
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+
+    client = TestClient(main.app)
+    assert client.post("/api/admin/customer-memory/purge").status_code == 401
+    body = client.post("/api/admin/customer-memory/purge",
+                       headers={"X-Admin-Passcode": "pw"}).json()
+    assert body["deleted"] == 2
+    assert body["retention_months"] == 12

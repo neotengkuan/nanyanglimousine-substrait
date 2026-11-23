@@ -68,6 +68,14 @@ export const api = {
   adminStats: (passcode) => request("/admin/stats", { passcode }),
   adminBookings: (passcode, status) =>
     request(`/admin/bookings${status && status !== "all" ? `?status=${status}` : ""}`, { passcode }),
+  adminMemory: (passcode) => request("/admin/customer-memory", { passcode }),
+  adminDeleteMemory: (passcode, phoneDigits) =>
+    request(`/admin/customer-memory/${encodeURIComponent(phoneDigits)}`, {
+      method: "DELETE",
+      passcode,
+    }),
+  adminPurgeMemory: (passcode) =>
+    request("/admin/customer-memory/purge", { method: "POST", passcode }),
   adminUpdate: (passcode, id, payload) =>
     request(`/admin/bookings/${id}`, { method: "PATCH", body: payload, passcode }),
 };
