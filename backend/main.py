@@ -18,7 +18,9 @@ Two audiences:
 from __future__ import annotations
 
 import hmac
+import json
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone as dt_timezone
@@ -26,6 +28,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
+import chat
 import db
 import knowledge
 import pricing
@@ -151,7 +154,7 @@ class QuoteOut(BaseModel):
 
 class BookingIn(BaseModel):
     customer_name: str = Field(min_length=1, max_length=120)
-    customer_email: str = Field(min_length=3, max_length=254)
+    customer_email: str | None = Field(default=None, max_length=254)
     customer_phone: str = Field(min_length=3, max_length=40)
     vehicle_key: str
     service_type: str
@@ -183,7 +186,7 @@ class Booking(BaseModel):
     id: int
     reference: str
     customer_name: str
-    customer_email: str
+    customer_email: str | None
     customer_phone: str
     vehicle_key: str
     vehicle_name: str
@@ -275,6 +278,41 @@ class AdminStats(BaseModel):
 class Me(BaseModel):
     email: str | None
     user: str | None
+
+
+class ChatTurn(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class ChatIn(BaseModel):
+    messages: list[ChatTurn] = Field(min_length=1, max_length=60)
+    # The chat is stateless between calls: the transcript is the conversation state.
+    phone: str | None = Field(default=None, max_length=40)
+
+
+class ChatBooking(BaseModel):
+    reference: str
+    pickup_at: str
+    vehicle_name: str
+    service_type: str
+    quoted_total_cents: int
+    currency: str
+
+
+class ChatOut(BaseModel):
+    reply: str
+    booking: ChatBooking | None = None
+    remembered: bool = False
+    knowledge_used: dict
+    memory_applied: bool
+    model: str
+
+
+class ChatStatus(BaseModel):
+    configured: bool
+    model: str
+    provider: str
 
 
 class WaitingPolicyOut(BaseModel):
@@ -509,7 +547,7 @@ async def create_booking(body: BookingIn):
                 (
                     reference,
                     body.customer_name.strip(),
-                    body.customer_email.strip(),
+                    (body.customer_email or "").strip() or None,
                     body.customer_phone.strip(),
                     body.vehicle_key,
                     body.service_type,
@@ -567,6 +605,163 @@ async def get_booking(reference: str):
         **booking.model_dump(
             exclude={"customer_name", "customer_email", "customer_phone", "admin_notes"}
         )
+    )
+
+
+# ------------------------------------------------------------------ chat routes
+
+
+@app.get("/api/chat/status", response_model=ChatStatus)
+def chat_status():
+    """Lets the page explain itself before the customer types anything."""
+    return ChatStatus(
+        configured=chat.is_configured(),
+        model=os.getenv("OPENROUTER_MODEL", chat.DEFAULT_MODEL),
+        provider="openrouter",
+    )
+
+
+@app.post("/api/chat", response_model=ChatOut)
+async def chat_turn(body: ChatIn):
+    """One turn of the booking conversation.
+
+    The request carries the whole transcript, the number the customer gave (if any) and
+    the server adds the matching slice of knowledge. Replies and any booking/memory
+    action come back together.
+    """
+    if not chat.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="The AI assistant is not configured yet. Set OPENROUTER_API_KEY in the app's settings.",
+        )
+
+    history = [chat.ChatMessage(role=m.role, content=m.content) for m in body.messages]
+    latest_user = next((m.content for m in reversed(history) if m.role == "user"), "")
+
+    memory = await chat.load_memory(body.phone) if body.phone else None
+    messages = chat.build_request(history, question=latest_user, memory=memory)
+
+    booking_out: ChatBooking | None = None
+    remembered = False
+    acted: set[str] = set()          # each tool may run at most once per turn
+    tool_errors: list[str] = []
+    booking_error: str | None = None
+
+    # Tool loop. The first pass lets the model act; if it acted, the request is re-sent so
+    # it can phrase the result. It is NOT allowed to act twice: a second create_booking
+    # would be a duplicate booking, which is exactly what happened before this guard.
+    for pass_no in range(3):
+        reply = await chat.call_model(messages)
+        pending = [c for c in reply.tool_calls if c.name not in acted]
+        if not pending:
+            break
+
+        messages.append({
+            "role": "assistant",
+            "content": reply.text,
+            "tool_calls": [
+                {"id": f"call_{i}", "type": "function",
+                 "function": {"name": c.name, "arguments": json.dumps(c.arguments)}}
+                for i, c in enumerate(reply.tool_calls)
+            ],
+        })
+
+        for i, call in enumerate(reply.tool_calls):
+            if call.name in acted:
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": f"call_{i}",
+                    "content": json.dumps({"ok": False,
+                        "error": "this action was already performed in this turn; do not repeat it"}),
+                })
+                continue
+            acted.add(call.name)
+            result: dict
+            if call.name == "create_booking":
+                try:
+                    # Reuse the existing booking route so a chat booking goes through the
+                    # same validation, quoting and insertion as the form.
+                    created = await create_booking(BookingIn(**call.arguments))
+                    q = await db.fetch_one(
+                        "SELECT pickup_at FROM bookings WHERE reference = %s",
+                        (created.reference,),
+                    )
+                    booking_out = ChatBooking(
+                        reference=created.reference,
+                        pickup_at=created.pickup_at,
+                        vehicle_name=created.vehicle_name,
+                        service_type=created.service_type,
+                        quoted_total_cents=created.quoted_total_cents,
+                        currency=created.currency,
+                    )
+                    result = {"ok": True, "reference": created.reference,
+                              "pickup_at": created.pickup_at,
+                              "vehicle": created.vehicle_name,
+                              "total_cents": created.quoted_total_cents}
+                except HTTPException as exc:
+                    booking_error = str(exc.detail)
+                    result = {"ok": False, "error": exc.detail}
+                except Exception:
+                    booking_error = "the booking could not be saved"
+                    result = {"ok": False, "error": booking_error}
+                if not result.get("ok"):
+                    tool_errors.append(result.get("error") or "the action failed")
+
+            elif call.name == "save_customer_memory":
+                # Consent gate: the model is told to ask first, and the server checks the
+                # customer's own last message too, so a model that skips the question
+                # still cannot write a row.
+                if not chat.consent_given(latest_user):
+                    result = {"ok": False,
+                              "error": "the customer has not agreed to this yet — ask them first"}
+                else:
+                    try:
+                        await chat.save_memory(
+                            call.arguments.get("phone") or body.phone or "",
+                            call.arguments.get("name"),
+                            call.arguments.get("usual_pickup"),
+                            call.arguments.get("preferred_vehicle"),
+                        )
+                        remembered = True
+                        result = {"ok": True, "saved": True}
+                    except Exception:
+                        result = {"ok": False, "error": "memory could not be saved"}
+                        tool_errors.append(result["error"])
+            else:
+                result = {"ok": False, "error": "unknown tool"}
+
+            messages.append({
+                "role": "tool",
+                "tool_call_id": f"call_{i}",
+                "content": json.dumps(result),
+            })
+
+    sel = chat.select_knowledge(latest_user)
+
+    text = (reply.text or "").strip()
+    if not text:
+        if booking_out:
+            text = (
+                f"Booked — your reference is {booking_out.reference}, "
+                f"{booking_out.vehicle_name}, pickup {booking_out.pickup_at.replace('T', ' ')}. "
+                "Staff will confirm the details shortly."
+            )
+        elif booking_error:
+            text = f"I couldn't create that booking: {booking_error}"
+        else:
+            text = "Sorry — could you say that again?"
+
+    return ChatOut(
+        reply=text,
+        booking=booking_out,
+        remembered=remembered,
+        knowledge_used={
+            "fares": len(sel.fares),
+            "vehicles": len(sel.vehicles),
+            "policies": len(sel.policies),
+        },
+        memory_applied=bool(memory),
+        model=os.getenv("OPENROUTER_MODEL", chat.DEFAULT_MODEL),
     )
 
 

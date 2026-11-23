@@ -8,6 +8,7 @@ export function Header({ navigate, path, company }) {
   const nav = [
     { to: "/", label: "Book" },
     { to: "/track", label: "Track booking" },
+    { to: "/chat", label: "Chat" },
     { to: "/cross-border", label: "Cross-border" },
     { to: "/admin", label: "Dispatch" },
   ];
@@ -36,13 +37,13 @@ export function Header({ navigate, path, company }) {
           </span>
         </Link>
 
-        <nav className="ml-auto hidden items-center gap-0.5 sm:flex">
+        <nav className="ml-auto hidden items-center sm:flex">
           {nav.map((item) => (
             <Link
               key={item.to}
               to={item.to}
               navigate={navigate}
-              className={`rounded-lg px-2.5 py-2 text-sm transition ${
+              className={`whitespace-nowrap rounded-lg px-2 py-2 text-sm transition lg:px-2.5 ${
                 path === item.to ? "text-bone-50" : "text-bone-400 hover:text-bone-200"
               }`}
             >
@@ -60,9 +61,12 @@ export function Header({ navigate, path, company }) {
             title="Talk to our AI assistant"
           >
             <ChatIcon className="h-4 w-4" />
-            {/* Icon-only on small screens: the nav row already scrolls, so a labelled
-                button there would sit off-screen. */}
-            <span className="hidden sm:inline">Talk to our AI assistant</span>
+            {/* Short label from sm, full label from xl: five nav items plus two buttons
+                left the desktop bar wrapping its labels. */}
+            <span className="hidden whitespace-nowrap sm:inline">
+              <span className="xl:hidden">AI assistant</span>
+              <span className="hidden xl:inline">Talk to our AI assistant</span>
+            </span>
           </a>
 
           <a
@@ -71,7 +75,7 @@ export function Header({ navigate, path, company }) {
             className="inline-flex items-center gap-2 rounded-xl border border-gold-500/40 bg-gold-500/10 px-3 py-2 text-xs font-semibold text-gold-300 transition hover:bg-gold-500/15"
           >
             <PhoneIcon className="h-4 w-4" />
-            <span className="hidden lg:inline">{company?.phone || "Call us"}</span>
+            <span className="hidden whitespace-nowrap xl:inline">{company?.phone || "Call us"}</span>
           </a>
         </div>
       </div>

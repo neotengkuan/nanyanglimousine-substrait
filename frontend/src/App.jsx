@@ -6,6 +6,7 @@ import HomePage from "./pages/HomePage.jsx";
 import TrackPage from "./pages/TrackPage.jsx";
 import AdminPage from "./pages/AdminPage.jsx";
 import CrossBorderPage from "./pages/CrossBorderPage.jsx";
+import ChatPage from "./pages/ChatPage.jsx";
 import { Spinner } from "./components/ui.jsx";
 
 export default function App() {
@@ -63,6 +64,8 @@ export default function App() {
     page = <CrossBorderPage {...crossBorder} />;
   } else if (path === "/admin") {
     page = <AdminPage />;
+  } else if (path === "/chat") {
+    page = <ChatPage navigate={navigate} company={company} />;
   } else if (!fleet || !company || !policy) {
     page = (
       <div className="flex justify-center py-32">

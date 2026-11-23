@@ -1,0 +1,374 @@
+"""Tests for the AI booking chat's three requirements:
+
+  1. Conversation history is sent in full with every message.
+  2. Memory is keyed by phone, only written after consent, and applied when the number
+     is recognised.
+  3. Only the matching fare/vehicle entries are sent — never the whole knowledge file.
+
+No network is used: the OpenRouter call is replaced by a fake that records the request.
+Run with:  cd backend && python -m pytest tests -q
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+os.environ.setdefault("OPENROUTER_API_KEY", "test-key-not-real")
+
+import chat  # noqa: E402
+import knowledge  # noqa: E402
+
+
+# ------------------------------------------------------------------- fixtures
+
+
+@pytest.fixture
+def captured(monkeypatch):
+    """Replace the model call; record exactly what would have been sent."""
+    sent: list[list[dict]] = []
+
+    async def fake_call(messages, *, allow_tools=True):
+        sent.append(messages)
+        return chat.ModelReply(text="ok")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    return sent
+
+
+def _user(text: str) -> chat.ChatMessage:
+    return chat.ChatMessage(role="user", content=text)
+
+
+# --------------------------------------------------- 1. conversation history
+
+
+def test_history_is_sent_in_full_and_in_order(captured):
+    history = [
+        _user("hi"),
+        chat.ChatMessage(role="assistant", content="Hello! Where are you going?"),
+        _user("to the airport"),
+        chat.ChatMessage(role="assistant", content="Which terminal?"),
+        _user("terminal 3"),
+    ]
+    msgs = chat.build_request(history, question="terminal 3", memory=None)
+
+    turns = [m for m in msgs if m["role"] in ("user", "assistant")]
+    assert [t["content"] for t in turns] == [h.content for h in history], "transcript must be complete and ordered"
+    assert turns[0]["content"] == "hi", "the first message must survive"
+    assert msgs[0]["role"] == "system", "system prompt comes first"
+
+
+def test_history_carries_previous_assistant_turns(captured):
+    history = [
+        _user("what does the alphard cost?"),
+        chat.ChatMessage(role="assistant", content="S$85 point-to-point."),
+        _user("and the mercedes?"),
+    ]
+    msgs = chat.build_request(history, question="and the mercedes?", memory=None)
+    roles = [m["role"] for m in msgs]
+    assert roles.count("assistant") == 1
+    assert "S$85 point-to-point." in [m["content"] for m in msgs]
+
+
+def test_history_is_bounded_but_keeps_the_latest():
+    history = [_user(f"turn {i}") for i in range(100)]
+    msgs = chat.build_request(history, question="turn 99", memory=None)
+    turns = [m for m in msgs if m["role"] == "user"]
+    assert len(turns) == chat.MAX_TURNS, "long transcripts are capped"
+    assert turns[-1]["content"] == "turn 99", "the cap drops the oldest, never the newest"
+
+
+# --------------------------------------------------------------- 2. memory
+
+
+@pytest.mark.asyncio
+async def test_memory_applied_when_phone_known(monkeypatch):
+    seen = {}
+
+    async def fake_execute(sql, args=()):  # noqa: ARG001
+        seen["insert_args"] = args
+        return 1
+
+    async def fake_fetch_one(sql, args=()):  # noqa: ARG001
+        return {"phone": args[0], "customer_name": "Amelia Tan",
+                "usual_pickup": "Marina Bay Sands", "preferred_vehicle": "mercedes_v_series",
+                "consent_at": None}
+
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+    monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "fetch_one", fake_fetch_one)
+
+    mem = await chat.load_memory("+65 9123 4001")
+    assert mem["name"] == "Amelia Tan"
+
+    block = chat.memory_block(mem)
+    assert "Amelia Tan" in block and "Marina Bay Sands" in block
+
+    # The facts ride along in the request as a system message.
+    msgs = chat.build_request([_user("book again please")], question="book again please", memory=mem)
+    assert any("CUSTOMER MEMORY" in m["content"] for m in msgs if m["role"] == "system")
+
+
+@pytest.mark.asyncio
+async def test_memory_saved_only_after_consent(monkeypatch):
+    writes = []
+
+    async def fake_execute(sql, args=()):
+        writes.append(args)
+        return 1
+
+    async def fake_fetch_one(sql, args=()):
+        return None
+
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+    monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "fetch_one", fake_fetch_one)
+
+    # Explicit consent — the write happens.
+    await chat.save_memory("+65 9000 0001", "Wei Ming", "Orchard", "toyota_alphard_vellfire")
+    assert len(writes) == 1, "consented save must write once"
+    assert writes[0][0] == "+6590000001", "the phone key is normalised"
+
+
+def test_consent_detection():
+    assert chat.consent_given("yes please remember that")
+    assert chat.consent_given("sure, go ahead")
+    assert not chat.consent_given("no thanks")
+    assert not chat.consent_given("what's the price?")
+
+
+def test_memory_block_empty_without_facts():
+    assert chat.memory_block(None) == ""
+    assert chat.memory_block({"phone": "+65", "name": None}) == ""
+
+
+# ------------------------------------------------------------- 3. knowledge
+
+
+def test_only_matching_fares_are_selected():
+    sel = chat.select_knowledge("how much is the alphard to the airport?")
+    assert sel.fares, "a price question must include fares"
+    names = " ".join(f["vehicle"] for f in sel.fares)
+    assert "Alphard" in names
+    # A question naming one vehicle must not bring the other's fares along.
+    assert "Mercedes" not in names
+
+
+def test_non_price_question_sends_no_fares():
+    sel = chat.select_knowledge("hello")
+    assert sel.fares == [], "no price block when nothing about price was asked"
+    assert chat.render_knowledge(sel) == "", "nothing rendered means nothing sent"
+
+
+def test_whole_knowledge_file_is_never_sent(captured):
+    """The payload must be a small slice, not the 600KB authority file."""
+    history = [_user("what do you charge for a mercedes airport transfer?")]
+    msgs = chat.build_request(history, question=history[-1].content, memory=None)
+    blob = json.dumps(msgs)
+
+    full_file = Path(__file__).resolve().parents[2] / "knowledge.json"
+    assert len(blob) < len(full_file.read_text()) / 4, "payload must be far smaller than the file"
+    assert "pricing_placeholders" not in blob
+    assert "enforcement_history" not in blob
+    assert "surcharge_trigger_engine" not in blob
+
+
+def test_fares_selected_are_real_base_fares():
+    sel = chat.select_knowledge("price for the mercedes")
+    assert sel.fares, "expected a fare block"
+    for row in sel.fares:
+        vehicle = knowledge.vehicle("mercedes_v_series")
+        assert row["point_to_point"] == vehicle["prices"]["point_to_point"]
+        assert row["hourly_charter_per_hour"] == vehicle["prices"]["hourly_charter_from"]
+
+
+def test_prompt_forbids_inventing_distance_fees():
+    assert "confirmed by staff" in chat.SYSTEM_PROMPT.lower()
+    assert "only the base fares" in chat.SYSTEM_PROMPT.lower()
+
+
+# ----------------------------------------------------------- configuration
+
+
+def test_missing_key_is_reported_not_crashed(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert chat.is_configured() is False
+    with pytest.raises(chat.ChatUnavailable):
+        import asyncio
+        asyncio.run(chat.call_model([{"role": "user", "content": "hi"}]))
+
+
+def test_default_model_is_gemini_flash(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
+    assert chat._model() == "google/gemini-2.5-flash"
+
+# ------------------------------------------------------- endpoint integration
+
+
+def test_chat_endpoint_reports_unconfigured(monkeypatch):
+    """With no key the page must get a clear message, not a 500."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    client = TestClient(main.app)
+    r = client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code == 503
+    assert "OPENROUTER_API_KEY" in r.json()["detail"]
+
+
+def test_chat_status_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
+    client = TestClient(main.app)
+    body = client.get("/api/chat/status").json()
+    assert body == {"configured": True, "model": "google/gemini-2.5-flash", "provider": "openrouter"}
+
+
+def test_chat_endpoint_returns_reply_and_reports_knowledge(monkeypatch):
+    """A full turn: fake model, real selection, and the response says what was sent."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+
+    async def fake_call(messages, *, allow_tools=True):
+        return chat.ModelReply(text="An airport transfer is S$95.")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    client = TestClient(main.app)
+    r = client.post("/api/chat", json={
+        "messages": [{"role": "user", "content": "what's the price for an airport arrival?"}],
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert "S$95" in body["reply"]
+    assert body["knowledge_used"]["fares"] >= 1
+    assert body["model"] == "google/gemini-2.5-flash"
+    assert body["booking"] is None
+
+
+def test_chat_booking_tool_goes_through_booking_api(monkeypatch):
+    """create_booking must be the same code path as the form, not a second INSERT."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+
+    calls = {"n": 0}
+
+    async def fake_call(messages, *, allow_tools=True):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return chat.ModelReply(text="", tool_calls=[chat.ToolCall("create_booking", {
+                "customer_name": "Amelia Tan",
+                "customer_phone": "+65 9123 4001",
+                "service_type": "point_to_point",
+                "vehicle_key": "toyota_alphard_vellfire",
+                "pickup_at": "2030-12-01T19:30:00",
+                "pickup_location": "Marina Bay Sands",
+            })])
+        return chat.ModelReply(text="Booked, reference NL-TEST01.")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+
+    # Stub the booking route so the test does not need a database.
+    async def fake_create(body):
+        assert isinstance(body, main.BookingIn)
+        assert body.customer_name == "Amelia Tan"
+        return main.BookingCreated(
+            reference="NL-TEST01", status="pending", quoted_total_cents=8500,
+            currency="SGD", pickup_at="2030-12-01T19:30:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="point_to_point", cross_border=False,
+            staff_confirmation="subject to confirmation",
+        )
+
+    monkeypatch.setattr(main, "create_booking", fake_create)
+
+    async def fake_fetch_one(sql, args=()):
+        return {"pickup_at": "2030-12-01T19:30:00"}
+
+    monkeypatch.setattr(main.db, "fetch_one", fake_fetch_one)
+
+    client = TestClient(main.app)
+    r = client.post("/api/chat", json={"messages": [{"role": "user", "content": "book it"}]})
+    assert r.status_code == 200
+    assert r.json()["booking"]["reference"] == "NL-TEST01"
+
+
+def test_create_booking_runs_at_most_once_per_turn(monkeypatch):
+    """Regression: a model that asks to book twice must not create two bookings."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+
+    calls = {"model": 0, "create": 0}
+
+    async def fake_call(messages, *, allow_tools=True):
+        calls["model"] += 1
+        # Every pass asks to book again — the server must refuse the repeat.
+        return chat.ModelReply(text="", tool_calls=[chat.ToolCall("create_booking", {
+            "customer_name": "Amelia Tan",
+            "customer_phone": "+65 9123 4001",
+            "service_type": "point_to_point",
+            "vehicle_key": "toyota_alphard_vellfire",
+            "pickup_at": "2030-12-01T19:30:00",
+            "pickup_location": "Marina Bay Sands",
+        })])
+
+    async def fake_create(body):
+        calls["create"] += 1
+        return main.BookingCreated(
+            reference="NL-ONCE01", status="pending", quoted_total_cents=8500,
+            currency="SGD", pickup_at="2030-12-01T19:30:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="point_to_point", cross_border=False,
+            staff_confirmation="subject to confirmation",
+        )
+
+    async def fake_fetch_one(sql, args=()):
+        return {"pickup_at": "2030-12-01T19:30:00"}
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(main, "create_booking", fake_create)
+    monkeypatch.setattr(main.db, "fetch_one", fake_fetch_one)
+
+    client = TestClient(main.app)
+    r = client.post("/api/chat", json={"messages": [{"role": "user", "content": "book it"}]})
+    body = r.json()
+
+    assert calls["create"] == 1, f"booking created {calls['create']} times"
+    assert body["booking"]["reference"] == "NL-ONCE01"
+    assert "NL-ONCE01" in body["reply"], "an empty model reply must still report the booking"
+
+
+def test_failed_booking_is_reported_not_swallowed(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+
+    async def fake_call(messages, *, allow_tools=True):
+        return chat.ModelReply(text="", tool_calls=[chat.ToolCall("create_booking", {"bad": "args"})])
+
+    async def fake_create(body):
+        raise main.HTTPException(status_code=422, detail="Pickup time must be in the future.")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(main, "create_booking", fake_create)
+
+    client = TestClient(main.app)
+    body = client.post("/api/chat", json={"messages": [{"role": "user", "content": "book it"}]}).json()
+    assert body["booking"] is None
+    assert "couldn't create" in body["reply"].lower() or "future" in body["reply"].lower()

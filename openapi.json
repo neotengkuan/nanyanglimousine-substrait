@@ -256,6 +256,70 @@
         ]
       }
     },
+    "/api/chat/status": {
+      "get": {
+        "summary": "Chat Status",
+        "description": "Lets the page explain itself before the customer types anything.",
+        "operationId": "chat_status_api_chat_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatStatus"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/chat": {
+      "post": {
+        "summary": "Chat Turn",
+        "description": "One turn of the booking conversation.\n\nThe request carries the whole transcript, the number the customer gave (if any) and\nthe server adds the matching slice of knowledge. Replies and any booking/memory\naction come back together.",
+        "operationId": "chat_turn_api_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/admin/stats": {
       "get": {
         "summary": "Admin Stats",
@@ -547,7 +611,14 @@
             "title": "Customer Name"
           },
           "customer_email": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Customer Email"
           },
           "customer_phone": {
@@ -782,9 +853,15 @@
             "title": "Customer Name"
           },
           "customer_email": {
-            "type": "string",
-            "maxLength": 254,
-            "minLength": 3,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 254
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Customer Email"
           },
           "customer_phone": {
@@ -910,7 +987,6 @@
         "type": "object",
         "required": [
           "customer_name",
-          "customer_email",
           "customer_phone",
           "vehicle_key",
           "service_type",
@@ -972,6 +1048,162 @@
           "warn_only"
         ],
         "title": "Capacity"
+      },
+      "ChatBooking": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          },
+          "pickup_at": {
+            "type": "string",
+            "title": "Pickup At"
+          },
+          "vehicle_name": {
+            "type": "string",
+            "title": "Vehicle Name"
+          },
+          "service_type": {
+            "type": "string",
+            "title": "Service Type"
+          },
+          "quoted_total_cents": {
+            "type": "integer",
+            "title": "Quoted Total Cents"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference",
+          "pickup_at",
+          "vehicle_name",
+          "service_type",
+          "quoted_total_cents",
+          "currency"
+        ],
+        "title": "ChatBooking"
+      },
+      "ChatIn": {
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatTurn"
+            },
+            "type": "array",
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Messages"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "messages"
+        ],
+        "title": "ChatIn"
+      },
+      "ChatOut": {
+        "properties": {
+          "reply": {
+            "type": "string",
+            "title": "Reply"
+          },
+          "booking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatBooking"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remembered": {
+            "type": "boolean",
+            "title": "Remembered",
+            "default": false
+          },
+          "knowledge_used": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Knowledge Used"
+          },
+          "memory_applied": {
+            "type": "boolean",
+            "title": "Memory Applied"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reply",
+          "knowledge_used",
+          "memory_applied",
+          "model"
+        ],
+        "title": "ChatOut"
+      },
+      "ChatStatus": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "model",
+          "provider"
+        ],
+        "title": "ChatStatus"
+      },
+      "ChatTurn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "pattern": "^(user|assistant)$",
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "ChatTurn"
       },
       "CompanyOut": {
         "properties": {

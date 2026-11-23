@@ -61,6 +61,9 @@ export const api = {
   createBooking: (payload) => request("/bookings", { method: "POST", body: payload }),
   getBooking: (reference) => request(`/bookings/${encodeURIComponent(reference)}`),
 
+  chatStatus: () => request("/chat/status"),
+  chat: (messages, phone) => request("/chat", { method: "POST", body: { messages, phone } }),
+
   adminVerify: (passcode) => request("/admin/verify", { method: "POST", passcode }),
   adminStats: (passcode) => request("/admin/stats", { passcode }),
   adminBookings: (passcode, status) =>

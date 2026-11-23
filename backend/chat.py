@@ -1,0 +1,464 @@
+"""AI booking chat.
+
+Substrait provides no model of its own, so this calls **OpenRouter** with
+`google/gemini-2.5-flash`. The key arrives in the environment (OPENROUTER_API_KEY,
+set in the portal) and never reaches the browser or the repo.
+
+Three things the design is built around:
+
+1. **Conversation history** — every request carries the whole chat so far. The server
+   is stateless between calls; the transcript is the state.
+2. **Memory** — a `customer_memory` row keyed by phone number (name, usual pickup,
+   preferred vehicle) is written *only after the customer explicitly agrees*. When a
+   number is recognised, its facts are appended to the request as context.
+3. **Knowledge** — only the fare and vehicle entries that match the question are
+   selected and sent. The whole knowledge.json is never put in a request.
+
+Fares quoted by the assistant are the published base fares only. Distance-based fees
+are named and deferred to staff — the model is told this and the prompt repeats it.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+import httpx
+
+import db
+import knowledge
+
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+DEFAULT_MODEL = "google/gemini-2.5-flash"
+
+MAX_TURNS = 30           # keep a runaway transcript bounded
+MAX_CHARS = 4000         # per message
+
+SYSTEM_PROMPT = """You are the booking assistant for Nanyang Limousine, a chauffeur car \
+service in Singapore. You help a customer work out what to book and then create the \
+booking for them.
+
+Rules you must follow:
+- Quote ONLY the base fares given to you in the FARE INFORMATION block. Never invent,
+  estimate or interpolate a price.
+- Distance-based charges (long-distance beyond the included distance, extra stops) are
+  NOT something you can calculate. Say clearly that these are confirmed by staff.
+- Every price you mention must be followed by the note that exact quotations depend on
+  route, timing, traffic, stops and trip details, and are subject to staff confirmation.
+- Be brief and warm. Ask one question at a time.
+- Never claim a booking is confirmed until the create_booking tool returns success; then
+  read back the reference it gives you.
+
+To create a booking you need: the customer's name, a phone number, and the pickup
+location (plus the service type and pickup time). When you have them, call
+create_booking. Do not call it piecemeal or with placeholders.
+
+MEMORY: You may offer to remember the customer's name, usual pickup and preferred
+vehicle for next time. Only call save_customer_memory after the customer has clearly
+agreed in their own words (e.g. "yes, remember that"). If they decline, do not call it
+and do not ask again in this conversation.
+"""
+
+
+class ChatUnavailable(RuntimeError):
+    """The assistant is not configured or the upstream model failed."""
+
+
+@dataclass
+class ChatMessage:
+    role: str            # "user" | "assistant"
+    content: str
+
+
+@dataclass
+class Selection:
+    """The slices of knowledge.json that go into one request."""
+    fares: list[dict[str, Any]] = field(default_factory=list)
+    vehicles: list[dict[str, Any]] = field(default_factory=list)
+    policies: list[dict[str, Any]] = field(default_factory=list)
+
+
+# ------------------------------------------------------------------ knowledge
+
+
+# Terms that mean "this question is about money" — any of them pulls in fares.
+FARE_TERMS = (
+    "price", "cost", "fare", "rate", "how much", "charge", "fee", "surcharge",
+    "quote", "cheap", "expensive", "budget", "total",
+)
+VEHICLE_TERMS = ("vehicle", "car", "alphard", "vellfire", "mercedes", "v series", "mpv", "seat")
+POLICY_TERMS = (
+    "wait", "waiting", "cancel", "refund", "flight", "midnight", "night", "child",
+    "seat belt", "infant", "booster", "luggage", "bag", "airport", "arrival", "departure",
+)
+
+
+def _keywords(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+(?: [a-z0-9]+)?", text.lower()))
+
+
+# Words that identify one vehicle class. Kept per-vehicle so a question naming the
+# Alphard never pulls in the Mercedes fares.
+_VEHICLE_ALIASES = {
+    "toyota_alphard_vellfire": ("alphard", "vellfire", "toyota"),
+    "mercedes_v_series": ("mercedes", "v series", "v-class", "v class"),
+}
+
+
+def _matches_vehicle(question: str, vehicle: dict[str, Any]) -> bool:
+    aliases = _VEHICLE_ALIASES.get(vehicle["key"], ())
+    return any(alias in question for alias in aliases)
+
+
+# Short affirmations that count on their own, when they are the whole message.
+_AFFIRMATIVES = ("yes", "yeah", "yep", "sure", "ok", "okay", "please do", "go ahead",
+                 "yes please", "sure thing", "that's fine", "thats fine", "alright")
+
+# Phrases that express agreement regardless of what else is in the sentence.
+_CONSENT_PHRASES = ("remember it", "remember that", "remember this", "save it",
+                    "save that", "go ahead", "please do", "that's fine", "thats fine")
+
+
+def consent_given(text: str) -> bool:
+    """True when the customer clearly agreed to something being remembered.
+
+    Deliberately conservative: a bare "ok" only counts when it is the whole message, so
+    "ok what's the price" is not read as consent.
+    """
+    t = (text or "").strip().lower()
+    if not t:
+        return False
+
+    bare = re.sub(r"[.!,\s]+$", "", t)
+    if bare in _AFFIRMATIVES:
+        return True
+
+    if any(phrase in t for phrase in _CONSENT_PHRASES):
+        return True
+
+    # "yes, remember my usual pickup" — agreement word followed by the action.
+    return bool(
+        re.search(r"\b(yes|yeah|sure|ok|okay|alright)\b[^.!?]{0,40}\b(remember|save|store)\b", t)
+    )
+
+
+def select_knowledge(question: str) -> Selection:
+    """Pick only the fare/vehicle entries the question actually touches.
+
+    The whole file is never sent. A question that mentions nothing price-related gets no
+    fare block at all, so the assistant cannot volunteer figures it wasn't asked for.
+    """
+    q = (question or "").lower()
+    sel = Selection()
+
+    wants_fares = any(t in q for t in FARE_TERMS)
+    wants_vehicles = any(t in q for t in VEHICLE_TERMS)
+
+    # A question naming a specific vehicle narrows the fare block to that vehicle.
+    # Each vehicle is matched on its own terms only, so naming one brand cannot drag
+    # the other's fares into the request.
+    named = [v for v in knowledge.vehicles() if _matches_vehicle(q, v)]
+    vehicle_pool = named or (knowledge.vehicles() if (wants_fares or wants_vehicles) else [])
+
+    if wants_fares:
+        sel.fares = [
+            {
+                "vehicle": v["name"],
+                "point_to_point": v["prices"]["point_to_point"],
+                "airport_arrival": v["prices"]["airport_arrival"],
+                "airport_departure": v["prices"]["airport_departure"],
+                "hourly_charter_per_hour": v["prices"]["hourly_charter_from"],
+            }
+            for v in vehicle_pool
+        ]
+    if wants_vehicles or wants_fares:
+        sel.vehicles = [
+            {"name": v["name"], "capacity": knowledge.capacity()["statement_en"]}
+            for v in (vehicle_pool or knowledge.vehicles())
+        ]
+
+    # Waiting rules are the one policy a booking conversation reliably needs.
+    if any(t in q for t in POLICY_TERMS):
+        w = knowledge.waiting_policy()["structured"]
+        sel.policies = [{
+            "waiting_arrival_minutes": w["airport_arrival"]["free_minutes"],
+            "waiting_point_to_point_minutes": w["point_to_point"]["free_minutes"],
+        }]
+
+    return sel
+
+
+def render_knowledge(sel: Selection) -> str:
+    """Human-readable block for the prompt. Omitted entirely when nothing matched."""
+    parts: list[str] = []
+    if sel.fares:
+        parts.append(
+            "FARE INFORMATION (base fares only — these are the only prices you may quote):\n"
+            + "\n".join(
+                f"- {f['vehicle']}: point-to-point S${f['point_to_point']}, "
+                f"airport arrival S${f['airport_arrival']}, "
+                f"airport departure S${f['airport_departure']}, "
+                f"hourly charter S${f['hourly_charter_per_hour']}/hour"
+                for f in sel.fares
+            )
+            + "\nDistance-based fees and extra stops are NOT calculable here; they are "
+              "confirmed by staff."
+        )
+    if sel.vehicles:
+        parts.append(
+            "VEHICLE INFORMATION:\n"
+            + "\n".join(f"- {v['name']}: {v['capacity']}" for v in sel.vehicles)
+        )
+    if sel.policies:
+        p = sel.policies[0]
+        parts.append(
+            "WAITING TIME:\n"
+            f"- Arrival booking: {p['waiting_arrival_minutes']} minutes free waiting.\n"
+            f"- Point-to-point: {p['waiting_point_to_point_minutes']} minutes free waiting."
+        )
+    return "\n\n".join(parts)
+
+
+# --------------------------------------------------------------------- memory
+
+
+def _normalise_phone(phone: str) -> str:
+    return re.sub(r"[^\d+]", "", (phone or "").strip())
+
+
+async def load_memory(phone: str) -> dict[str, Any] | None:
+    """Return what we are allowed to remember about this number, or None."""
+    key = _normalise_phone(phone)
+    if not key:
+        return None
+    if not db.is_ready():
+        return None
+    try:
+        row = await db.fetch_one(
+            "SELECT phone, customer_name, usual_pickup, preferred_vehicle, consent_at "
+            "FROM customer_memory WHERE phone = %s",
+            (key,),
+        )
+    except Exception:
+        # Memory is a convenience; a lookup failure must never break a booking.
+        return None
+    if not row:
+        return None
+    return {
+        "phone": row["phone"],
+        "name": row["customer_name"],
+        "usual_pickup": row["usual_pickup"],
+        "preferred_vehicle": row["preferred_vehicle"],
+    }
+
+
+async def save_memory(
+    phone: str,
+    name: str | None,
+    usual_pickup: str | None,
+    preferred_vehicle: str | None,
+) -> dict[str, Any]:
+    """Persist memory for a number. Only called once the customer has agreed."""
+    key = _normalise_phone(phone)
+    if not key:
+        raise ValueError("a phone number is required to save memory")
+    if not db.is_ready():
+        raise ChatUnavailable("memory storage is unavailable")
+    now = datetime.now().replace(microsecond=0)
+    await db.execute(
+        """
+        INSERT INTO customer_memory (phone, customer_name, usual_pickup, preferred_vehicle, consent_at)
+        VALUES (%s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE
+            customer_name = COALESCE(VALUES(customer_name), customer_name),
+            usual_pickup = COALESCE(VALUES(usual_pickup), usual_pickup),
+            preferred_vehicle = COALESCE(VALUES(preferred_vehicle), preferred_vehicle),
+            consent_at = VALUES(consent_at)
+        """,
+        (key, name or None, usual_pickup or None, preferred_vehicle or None, now),
+    )
+    return await load_memory(key) or {}
+
+
+def memory_block(mem: dict[str, Any] | None) -> str:
+    if not mem:
+        return ""
+    facts = []
+    if mem.get("name"):
+        facts.append(f"name: {mem['name']}")
+    if mem.get("usual_pickup"):
+        facts.append(f"usual pickup: {mem['usual_pickup']}")
+    if mem.get("preferred_vehicle"):
+        facts.append(f"preferred vehicle: {mem['preferred_vehicle']}")
+    if not facts:
+        return ""
+    return "CUSTOMER MEMORY (from a previous visit, saved with their agreement):\n" + "\n".join(
+        f"- {f}" for f in facts
+    )
+
+
+# ------------------------------------------------------------------- the model
+
+
+def _model() -> str:
+    return os.getenv("OPENROUTER_MODEL", DEFAULT_MODEL)
+
+
+def _api_key() -> str:
+    return os.getenv("OPENROUTER_API_KEY", "").strip()
+
+
+def is_configured() -> bool:
+    return bool(_api_key())
+
+
+@dataclass
+class ToolCall:
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass
+class ModelReply:
+    text: str
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "create_booking",
+            "description": "Create the customer's booking once you have their name, phone, pickup location, service type and pickup time.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "customer_name": {"type": "string"},
+                    "customer_phone": {"type": "string"},
+                    "customer_email": {"type": "string"},
+                    "service_type": {
+                        "type": "string",
+                        "enum": ["point_to_point", "airport_arrival", "airport_departure", "hourly_charter"],
+                    },
+                    "vehicle_key": {
+                        "type": "string",
+                        "enum": ["toyota_alphard_vellfire", "mercedes_v_series"],
+                    },
+                    "pickup_at": {"type": "string", "description": "ISO local date-time, e.g. 2026-12-01T19:30:00"},
+                    "pickup_location": {"type": "string"},
+                    "dropoff_location": {"type": "string"},
+                    "passengers": {"type": "integer"},
+                    "hours": {"type": "number", "description": "Hours, for hourly_charter only"},
+                    "notes": {"type": "string"},
+                },
+                "required": ["customer_name", "customer_phone", "service_type", "vehicle_key", "pickup_at", "pickup_location"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "save_customer_memory",
+            "description": "Remember this customer for next time. Call ONLY after they have explicitly agreed.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "phone": {"type": "string"},
+                    "name": {"type": "string"},
+                    "usual_pickup": {"type": "string"},
+                    "preferred_vehicle": {"type": "string"},
+                },
+                "required": ["phone"],
+            },
+        },
+    },
+]
+
+
+async def call_model(
+    messages: list[dict[str, Any]],
+    *,
+    allow_tools: bool = True,
+) -> ModelReply:
+    key = _api_key()
+    if not key:
+        raise ChatUnavailable(
+            "The AI assistant is not configured yet. Set OPENROUTER_API_KEY in the app's settings."
+        )
+
+    payload: dict[str, Any] = {
+        "model": _model(),
+        "messages": messages,
+        "temperature": 0.3,
+    }
+    if allow_tools:
+        payload["tools"] = TOOLS
+        payload["tool_choice"] = "auto"
+
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        # OpenRouter asks callers to identify themselves; these are public, not secrets.
+        "HTTP-Referer": os.getenv("APP_URL", "https://substrait.build"),
+        "X-Title": "Nanyang Limousine (class demo)",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=45) as client:
+            resp = await client.post(OPENROUTER_URL, json=payload, headers=headers)
+    except httpx.HTTPError as exc:
+        raise ChatUnavailable("The assistant could not be reached. Please try again.") from exc
+
+    if resp.status_code >= 400:
+        # Never echo the key; the body may contain it in echo-back errors.
+        raise ChatUnavailable(f"The assistant returned an error (HTTP {resp.status_code}). Please try again.")
+
+    try:
+        data = resp.json()
+        choice = data["choices"][0]["message"]
+    except (ValueError, KeyError, IndexError) as exc:
+        raise ChatUnavailable("The assistant returned an unreadable response.") from exc
+
+    calls: list[ToolCall] = []
+    for raw in choice.get("tool_calls") or []:
+        fn = raw.get("function") or {}
+        try:
+            args = json.loads(fn.get("arguments") or "{}")
+        except ValueError:
+            args = {}
+        if fn.get("name"):
+            calls.append(ToolCall(name=fn["name"], arguments=args))
+
+    return ModelReply(text=(choice.get("content") or "").strip(), tool_calls=calls)
+
+
+def build_request(
+    history: list[ChatMessage],
+    *,
+    question: str,
+    memory: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Assemble the full message list sent upstream.
+
+    Order: system prompt, the matched knowledge slice, memory (if any), then the whole
+    transcript. The transcript is the conversation state — nothing is summarised away.
+    """
+    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+    sel = select_knowledge(question)
+    rendered = render_knowledge(sel)
+    if rendered:
+        messages.append({"role": "system", "content": rendered})
+
+    mem = memory_block(memory)
+    if mem:
+        messages.append({"role": "system", "content": mem})
+
+    for m in history[-MAX_TURNS:]:
+        role = "assistant" if m.role == "assistant" else "user"
+        messages.append({"role": role, "content": (m.content or "")[:MAX_CHARS]})
+
+    return messages
