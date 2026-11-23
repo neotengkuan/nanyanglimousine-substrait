@@ -27,7 +27,19 @@ export default function HomePage({ fleet, policy, company, navigate }) {
               "radial-gradient(60% 60% at 78% 0%, rgba(200,151,60,0.22) 0%, transparent 62%), radial-gradient(45% 50% at 12% 100%, rgba(200,151,60,0.09) 0%, transparent 70%)",
           }}
         />
-        <div className="relative mx-auto max-w-6xl px-5 pb-14 pt-16 sm:px-8 sm:pt-24">
+        <div className="relative mx-auto max-w-6xl px-5 pb-14 pt-12 sm:px-8 sm:pt-20">
+          {/* The marked-up crest carries the wordmark, so it leads the hero. The intrinsic
+              width/height attributes plus object-contain keep it sharp and unstretched at
+              every breakpoint (214px cap on phones, 288px from sm). */}
+          <img
+            src="/nanyang-logo.jpg"
+            alt="Nanyang Limousine"
+            width={512}
+            height={512}
+            className="mb-7 h-auto w-[13.5rem] rounded-2xl ring-1 ring-ink-700/70 sm:mb-9 sm:w-72"
+            decoding="async"
+            fetchPriority="high"
+          />
           <p className="eyebrow">Singapore · Chauffeured</p>
           <h1 className="display mt-4 max-w-2xl text-4xl font-semibold leading-[1.06] text-bone-50 sm:text-6xl">
             Arrive exactly as you intend to.

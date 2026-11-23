@@ -102,13 +102,7 @@ export const MailIcon = (p) => (
   />
 );
 
-export const LogoMark = ({ className = "h-11 w-11" }) => (
-  <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-    <circle cx="24" cy="24" r="22.5" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.45" />
-    <path d="M24 9.5 30.4 24 24 38.5 17.6 24Z" fill="currentColor" />
-    <circle cx="24" cy="24" r="2.4" fill="#08080a" />
-  </svg>
-);
+
 export const InfoIcon = (p) => (
   <Icon {...p} paths={<><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.2" /><circle cx="12" cy="8.1" r=".55" fill="currentColor" /></>} />
 );
@@ -129,4 +123,24 @@ export const ChatIcon = (p) => (
     {...p}
     paths={<><path d="M20.5 11.6c0 3.9-3.8 7-8.5 7a9.9 9.9 0 0 1-2.6-.34L4.5 19.5l1.3-3.3a6.6 6.6 0 0 1-2.3-4.6c0-3.9 3.8-7 8.5-7s8.5 3.1 8.5 7Z" /><circle cx="9.4" cy="11.6" r=".6" fill="currentColor" /><circle cx="12" cy="11.6" r=".6" fill="currentColor" /><circle cx="14.6" cy="11.6" r=".6" fill="currentColor" /></>}
   />
+);
+
+// The company mark. The supplied artwork is opaque (no alpha), so it is masked to a
+// circle — a square block of its #272B36 background would otherwise sit visibly against
+// the page's near-black. The image is 256px, so it stays sharp well past 2x on a 36px tile.
+export const BrandIcon = ({ className = "h-9 w-9", alt = "" }) => (
+  <span
+    className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full ${className}`}
+    style={{ boxShadow: "inset 0 0 0 1px rgba(200,151,60,0.25)" }}
+  >
+    <img
+      src="/nanyang-icon.png"
+      alt={alt}
+      width={256}
+      height={256}
+      className="h-full w-full object-cover"
+      decoding="async"
+      loading="eager"
+    />
+  </span>
 );

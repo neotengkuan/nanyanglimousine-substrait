@@ -1,4 +1,4 @@
-import { LogoMark, PhoneIcon, MailIcon, ChatIcon } from "./Icons.jsx";
+import { BrandIcon, PhoneIcon, MailIcon, ChatIcon } from "./Icons.jsx";
 import { Link } from "../lib/router.jsx";
 import { ASSISTANT_URL, EXTERNAL_LINK_PROPS } from "../lib/links.js";
 
@@ -20,7 +20,7 @@ export function Header({ navigate, path, company }) {
     <header className="sticky top-0 z-30 border-b border-ink-800/90 bg-ink-950/85 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center gap-4 px-5 py-3 sm:px-8">
         <Link to="/" navigate={navigate} className="flex min-w-0 items-center gap-2.5 text-gold-400">
-          <LogoMark className="h-9 w-9 shrink-0" />
+          <BrandIcon className="h-9 w-9" alt="Nanyang Limousine crest" />
           <span className="min-w-0 leading-tight">
             <span className="flex flex-wrap items-baseline gap-x-1.5">
               <span className="display truncate text-sm font-semibold tracking-wide text-bone-50">
@@ -102,7 +102,7 @@ export function Footer({ navigate, company }) {
     <footer className="mt-auto border-t border-ink-800 bg-ink-950">
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 sm:flex-row sm:items-start sm:justify-between sm:px-8">
         <div className="flex items-start gap-2.5 text-gold-500/80">
-          <LogoMark className="h-8 w-8 shrink-0" />
+          <BrandIcon className="h-8 w-8" />
           <div>
             <p className="flex flex-wrap items-baseline gap-x-1.5">
               <span className="display text-sm font-semibold text-bone-200">{name}</span>
