@@ -653,9 +653,15 @@ async def chat_turn(body: ChatIn):
     tool_errors: list[str] = []
     booking_error: str | None = None
 
+    # A booking already made earlier in THIS conversation must not be made again. The
+    # transcript is sent in full every turn, so a later "yes please book it" makes the
+    # model call create_booking a second time for the same trip — which charged the
+    # customer twice. The transcript is the only cross-turn state, so it is what we scan.
+    existing_reference = chat.reference_in_transcript([m.content for m in history])
+
     # Tool loop. The first pass lets the model act; if it acted, the request is re-sent so
-    # it can phrase the result. It is NOT allowed to act twice: a second create_booking
-    # would be a duplicate booking, which is exactly what happened before this guard.
+    # it can phrase the result. Each tool may run at most once per turn: a second
+    # create_booking in one turn is a duplicate, which happened before this guard.
     for pass_no in range(3):
         reply = await chat.call_model(messages)
         pending = [c for c in reply.tool_calls if c.name not in acted]
@@ -684,6 +690,42 @@ async def chat_turn(body: ChatIn):
             acted.add(call.name)
             result: dict
             if call.name == "create_booking":
+                if existing_reference:
+                    result = {
+                        "ok": False,
+                        "already_booked": True,
+                        "reference": existing_reference,
+                        "error": (
+                            "a booking for this conversation already exists "
+                            f"({existing_reference}); do not create another one — tell the "
+                            "customer it is already booked and give them that reference"
+                        ),
+                    }
+                    # Show the customer the booking that already exists, so the card
+                    # still appears and they keep their reference.
+                    if booking_out is None:
+                        try:
+                            row = await db.fetch_one(
+                                "SELECT * FROM bookings WHERE reference = %s",
+                                (existing_reference,),
+                            )
+                            if row:
+                                booking_out = ChatBooking(
+                                    reference=row["reference"],
+                                    pickup_at=_iso(row["pickup_at"]),
+                                    vehicle_name=_vehicle_name(row["vehicle_key"]),
+                                    service_type=row["service_type"],
+                                    quoted_total_cents=row["quoted_total_cents"],
+                                    currency=row["currency"],
+                                )
+                        except Exception:
+                            pass
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": f"call_{i}",
+                        "content": json.dumps(result),
+                    })
+                    continue
                 try:
                     # Reuse the existing booking route so a chat booking goes through the
                     # same validation, quoting and insertion as the form.

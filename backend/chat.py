@@ -283,6 +283,22 @@ async def save_memory(
     return await load_memory(key) or {}
 
 
+REFERENCE_RE = re.compile(r"\bNL-[A-Z0-9]{6}\b")
+
+
+def reference_in_transcript(contents: list[str]) -> str | None:
+    """The most recent booking reference mentioned by the assistant, if any.
+
+    A booking is created mid-conversation, so a later turn can see its reference in the
+    transcript. That is the cue not to create a second one.
+    """
+    for content in reversed(contents):
+        match = REFERENCE_RE.search(content or "")
+        if match:
+            return match.group(0)
+    return None
+
+
 def memory_block(mem: dict[str, Any] | None) -> str:
     if not mem:
         return ""

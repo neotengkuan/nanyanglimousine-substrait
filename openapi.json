@@ -1174,6 +1174,16 @@
           "provider": {
             "type": "string",
             "title": "Provider"
+          },
+          "key_present": {
+            "type": "boolean",
+            "title": "Key Present",
+            "default": false
+          },
+          "key_length": {
+            "type": "integer",
+            "title": "Key Length",
+            "default": 0
           }
         },
         "type": "object",

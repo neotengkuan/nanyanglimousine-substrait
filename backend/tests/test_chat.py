@@ -378,3 +378,72 @@ def test_failed_booking_is_reported_not_swallowed(monkeypatch):
     body = client.post("/api/chat", json={"messages": [{"role": "user", "content": "book it"}]}).json()
     assert body["booking"] is None
     assert "couldn't create" in body["reply"].lower() or "future" in body["reply"].lower()
+
+
+def test_reference_in_transcript():
+    assert chat.reference_in_transcript(["no ref here", "your booking is NL-3NEENX"]) == "NL-3NEENX"
+    assert chat.reference_in_transcript(["nope"]) is None
+    # The most recent mention wins.
+    assert chat.reference_in_transcript(["NL-AAAAAA", "thanks", "updated: NL-BBBBBB"]) == "NL-BBBBBB"
+
+
+def test_no_second_booking_across_turns(monkeypatch):
+    """Regression: a later 'yes please book it' must not create a duplicate booking.
+
+    The transcript carries the first booking's reference; the server must refuse a new
+    create_booking and hand back the existing one instead.
+    """
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+
+    creates = {"n": 0}
+
+    async def fake_call(messages, *, allow_tools=True):
+        return chat.ModelReply(text="", tool_calls=[chat.ToolCall("create_booking", {
+            "customer_name": "Wei Ming",
+            "customer_phone": "+65 9123 7788",
+            "service_type": "airport_arrival",
+            "vehicle_key": "toyota_alphard_vellfire",
+            "pickup_at": "2026-12-15T06:40:00",
+            "pickup_location": "12 Marina Boulevard",
+        })])
+
+    async def fake_create(body):
+        creates["n"] += 1
+        return main.BookingCreated(
+            reference="NL-NEWNEW", status="pending", quoted_total_cents=10700,
+            currency="SGD", pickup_at="2026-12-15T06:40:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="airport_arrival", cross_border=False,
+            staff_confirmation="subject to confirmation",
+        )
+
+    async def fake_fetch_one(sql, args=()):
+        if args and args[0] == "NL-3NEENX":
+            return {"reference": "NL-3NEENX", "pickup_at": "2026-12-15T06:40:00",
+                    "vehicle_key": "toyota_alphard_vellfire",
+                    "service_type": "airport_arrival", "quoted_total_cents": 10700,
+                    "currency": "SGD"}
+        return {"pickup_at": "2026-12-15T06:40:00"}
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(main, "create_booking", fake_create)
+    monkeypatch.setattr(main.db, "fetch_one", fake_fetch_one)
+
+    client = TestClient(main.app)
+    r = client.post("/api/chat", json={"messages": [
+        {"role": "user", "content": "book an airport arrival"},
+        {"role": "assistant", "content": "Booked! Your reference is NL-3NEENX."},
+        {"role": "user", "content": "Yes please book it"},
+    ]})
+    body = r.json()
+
+    assert creates["n"] == 0, "a second booking was created for the same conversation"
+    assert body["booking"]["reference"] == "NL-3NEENX", "the existing booking must be returned"
+
+    # A fresh conversation with no prior reference may still book.
+    r2 = client.post("/api/chat", json={"messages": [{"role": "user", "content": "book it"}]})
+    assert creates["n"] == 1
+    assert r2.json()["booking"]["reference"] == "NL-NEWNEW"
