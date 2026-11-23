@@ -838,9 +838,11 @@ async def chat_turn(body: ChatIn):
                 target = call.arguments.get("phone") or body.phone or ""
                 try:
                     removed = await chat.delete_memory(target)
-                    forgotten = removed
-                    result = {"ok": True, "deleted": removed,
-                              "note": "details deleted" if removed else "nothing was stored"}
+                    # Only ever set true. The up-front forget may already have deleted the
+                    # row, so this second pass would find nothing and must not undo it.
+                    forgotten = forgotten or removed
+                    result = {"ok": True, "deleted": forgotten,
+                              "note": "details deleted" if forgotten else "nothing was stored"}
                 except Exception:
                     result = {"ok": False, "error": "the stored details could not be deleted"}
 

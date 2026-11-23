@@ -1047,3 +1047,38 @@ def test_delete_reports_nothing_when_row_absent(monkeypatch):
     monkeypatch.setattr(chat.db, "is_ready", lambda: True)
 
     assert __import__("asyncio").run(chat.delete_memory("+65 9000 0000")) is False
+
+
+def test_forget_stays_true_when_the_tool_runs_after_the_row_is_gone(monkeypatch):
+    """The up-front delete removes the row; the model's tool call must not undo the flag."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    calls = {"n": 0}
+
+    async def fake_execute(sql, args=()):
+        if sql.strip().upper().startswith("DELETE"):
+            calls["n"] += 1
+            return 1
+        return 1
+
+    async def fake_fetch_one(sql, args=()):
+        # Exists for the first check (up-front delete), gone afterwards.
+        return {"phone": args[0]} if calls["n"] == 0 and "customer_memory" in sql else None
+
+    async def fake_call(messages, *, allow_tools=True):
+        return chat.ModelReply(text="", tool_calls=[chat.ToolCall(
+            "forget_customer_memory", {"phone": "+65 9888 7777"})])
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "fetch_one", fake_fetch_one)
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "please forget me"}],
+        "phone": "+65 9888 7777"}).json()
+
+    assert body["forgotten"] is True
+    assert "deleted" in body["reply"].lower()
