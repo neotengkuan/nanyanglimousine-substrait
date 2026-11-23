@@ -313,6 +313,9 @@ class ChatStatus(BaseModel):
     configured: bool
     model: str
     provider: str
+    # Diagnostics only — never the value itself, just whether it reached the container.
+    key_present: bool = False
+    key_length: int = 0
 
 
 class WaitingPolicyOut(BaseModel):
@@ -614,10 +617,13 @@ async def get_booking(reference: str):
 @app.get("/api/chat/status", response_model=ChatStatus)
 def chat_status():
     """Lets the page explain itself before the customer types anything."""
+    key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
     return ChatStatus(
         configured=chat.is_configured(),
         model=os.getenv("OPENROUTER_MODEL", chat.DEFAULT_MODEL),
         provider="openrouter",
+        key_present=bool(key),
+        key_length=len(key),
     )
 
 

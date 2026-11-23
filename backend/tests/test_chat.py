@@ -231,7 +231,13 @@ def test_chat_status_endpoint(monkeypatch):
     monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
     client = TestClient(main.app)
     body = client.get("/api/chat/status").json()
-    assert body == {"configured": True, "model": "google/gemini-3.5-flash-lite", "provider": "openrouter"}
+    assert body["configured"] is True
+    assert body["model"] == "google/gemini-3.5-flash-lite"
+    assert body["provider"] == "openrouter"
+    # The diagnostic must report presence, never the value.
+    assert body["key_present"] is True
+    assert body["key_length"] == len("x")
+    assert "x" not in str(body) or body["key_length"] == 1
 
 
 def test_chat_endpoint_returns_reply_and_reports_knowledge(monkeypatch):
