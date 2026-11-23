@@ -1,7 +1,7 @@
 """AI booking chat.
 
 Substrait provides no model of its own, so this calls **OpenRouter** with
-`google/gemini-2.5-flash`. The key arrives in the environment (OPENROUTER_API_KEY,
+`google/gemini-3.5-flash-lite`. The key arrives in the environment (OPENROUTER_API_KEY,
 set in the portal) and never reaches the browser or the repo.
 
 Three things the design is built around:
@@ -32,7 +32,7 @@ import db
 import knowledge
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MODEL = "google/gemini-2.5-flash"
+DEFAULT_MODEL = "google/gemini-3.5-flash-lite"
 
 MAX_TURNS = 30           # keep a runaway transcript bounded
 MAX_CHARS = 4000         # per message

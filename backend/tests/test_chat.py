@@ -206,7 +206,7 @@ def test_missing_key_is_reported_not_crashed(monkeypatch):
 
 def test_default_model_is_gemini_flash(monkeypatch):
     monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
-    assert chat._model() == "google/gemini-2.5-flash"
+    assert chat._model() == "google/gemini-3.5-flash-lite"
 
 # ------------------------------------------------------- endpoint integration
 
@@ -231,7 +231,7 @@ def test_chat_status_endpoint(monkeypatch):
     monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
     client = TestClient(main.app)
     body = client.get("/api/chat/status").json()
-    assert body == {"configured": True, "model": "google/gemini-2.5-flash", "provider": "openrouter"}
+    assert body == {"configured": True, "model": "google/gemini-3.5-flash-lite", "provider": "openrouter"}
 
 
 def test_chat_endpoint_returns_reply_and_reports_knowledge(monkeypatch):
@@ -253,7 +253,7 @@ def test_chat_endpoint_returns_reply_and_reports_knowledge(monkeypatch):
     body = r.json()
     assert "S$95" in body["reply"]
     assert body["knowledge_used"]["fares"] >= 1
-    assert body["model"] == "google/gemini-2.5-flash"
+    assert body["model"] == "google/gemini-3.5-flash-lite"
     assert body["booking"] is None
 
 
