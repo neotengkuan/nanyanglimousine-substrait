@@ -6,7 +6,15 @@ import { CheckIcon, UsersIcon, BagIcon } from "./Icons.jsx";
 const VEHICLE_PHOTOS = {
   toyota_alphard_vellfire: {
     src: "/photos/alphard-interior.jpg",
-    alt: "The beige leather captain's chairs and sunroof in the Toyota Alphard / Vellfire cabin",
+    alt: "The tan leather captain's chairs with footrests and ambient ceiling lighting in the Toyota Alphard / Vellfire cabin",
+    width: 800,
+    height: 1000,
+  },
+  mercedes_v_series: {
+    src: "/photos/mercedes-interior.jpg",
+    alt: "The black leather rear seats, wood trim and blue ambient lighting of the Mercedes V Series cabin at night",
+    width: 900,
+    height: 506,
   },
 };
 
@@ -28,8 +36,8 @@ export default function FleetCard({ vehicle, capacity, selected, onSelect, curre
         <img
           src={photo.src}
           alt={photo.alt}
-          width={760}
-          height={950}
+          width={photo.width}
+          height={photo.height}
           loading="lazy"
           decoding="async"
           className="-mx-5 -mt-5 mb-4 aspect-[4/3] w-[calc(100%+2.5rem)] max-w-none rounded-t-2xl object-cover"

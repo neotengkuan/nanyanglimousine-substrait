@@ -171,7 +171,7 @@ export default function HomePage({ fleet, policy, company, navigate }) {
           <section className="card flex flex-col overflow-hidden">
             <img
               src="/photos/meet-and-greet.jpg"
-              alt="A Nanyang Limousine staff member in a white uniform shirt pushing a trolley of suitcases at the airport check-in counters"
+              alt="A Nanyang Limousine staff member in a white uniform shirt pushing a trolley of suitcases at an airport arrivals hall"
               width={700}
               height={700}
               loading="lazy"
