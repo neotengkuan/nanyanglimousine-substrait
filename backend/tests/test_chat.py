@@ -903,7 +903,7 @@ def test_admin_can_delete_one_memory_row(monkeypatch):
     assert r.status_code == 200
     assert r.json()["deleted"] is True
     assert r.json()["phone_masked"] == "•••• 1234"
-    assert deleted == ["6595551234"]
+    assert deleted == ["+6595551234"], "the delete must use the same key the save used"
 
     # Passcode still required.
     assert client.delete("/api/admin/customer-memory/6595551234").status_code == 401
@@ -1082,3 +1082,41 @@ def test_forget_stays_true_when_the_tool_runs_after_the_row_is_gone(monkeypatch)
 
     assert body["forgotten"] is True
     assert "deleted" in body["reply"].lower()
+
+
+def test_phone_normalisation_is_consistent_across_entry_points():
+    """A row saved from '+65 9555 1234' must be deletable from a bare-digit URL key."""
+    assert chat._normalise_phone("+65 9555 1234") == chat._normalise_phone("6595551234")
+    assert chat._normalise_phone("+65 9555 1234") == "+6595551234"
+    assert chat._normalise_phone("9555 1234") == "95551234"
+    assert chat._normalise_phone("") == ""
+
+
+def test_admin_delete_uses_the_same_key_format(monkeypatch):
+    """Deleting via the admin route must hit the row the chat saved."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("ADMIN_PASSCODE", "pw")
+    monkeypatch.setattr(main, "ADMIN_PASSCODE", "pw", raising=False)
+
+    store = {"+6595551234"}
+
+    async def fake_fetch_one(sql, args=()):
+        return {"phone": args[0]} if args[0] in store else None
+
+    async def fake_execute(sql, args=()):
+        if sql.strip().upper().startswith("DELETE"):
+            store.discard(args[0])
+            return 1
+        return 0
+
+    monkeypatch.setattr(main.db, "fetch_one", fake_fetch_one)
+    monkeypatch.setattr(main.db, "execute", fake_execute)
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+
+    client = TestClient(main.app)
+    r = client.delete("/api/admin/customer-memory/6595551234",
+                      headers={"X-Admin-Passcode": "pw"})
+    assert r.json()["deleted"] is True
+    assert store == set()

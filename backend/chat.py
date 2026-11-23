@@ -317,7 +317,25 @@ def render_knowledge(sel: Selection) -> str:
 
 
 def _normalise_phone(phone: str) -> str:
-    return re.sub(r"[^\d+]", "", (phone or "").strip())
+    """One canonical form for a phone key.
+
+    Keyboard input carries "+", but a value taken from a URL path, or typed without the
+    plus, is bare digits. Normalising to an international number keeps both the same, so
+    a row stored from "+65 9555 1234" is still found from "6595551234".
+    """
+    raw = (phone or "").strip()
+    digits = re.sub(r"\D", "", raw)
+    if not digits:
+        return ""
+    had_plus = raw.lstrip().startswith("+")
+    # A leading 65 with no plus is a Singapore number typed without one.
+    if not had_plus and digits.startswith("65") and len(digits) == 10:
+        digits = "65" + digits[2:]
+    if not had_plus and digits.startswith("65") and len(digits) > 10:
+        return "+" + digits
+    if had_plus:
+        return "+" + digits
+    return "+" + digits if len(digits) >= 10 else digits
 
 
 async def load_memory(phone: str) -> dict[str, Any] | None:
