@@ -27,49 +27,63 @@ export default function HomePage({ fleet, policy, company, navigate }) {
               "radial-gradient(60% 60% at 78% 0%, rgba(200,151,60,0.22) 0%, transparent 62%), radial-gradient(45% 50% at 12% 100%, rgba(200,151,60,0.09) 0%, transparent 70%)",
           }}
         />
-        <div className="relative mx-auto max-w-6xl px-5 pb-14 pt-12 sm:px-8 sm:pt-20">
-          {/* The marked-up crest carries the wordmark, so it leads the hero. The intrinsic
-              width/height attributes plus object-contain keep it sharp and unstretched at
-              every breakpoint (214px cap on phones, 288px from sm). */}
-          <img
-            src="/nanyang-logo.jpg"
-            alt="Nanyang Limousine"
-            width={512}
-            height={512}
-            className="mb-7 h-auto w-[13.5rem] rounded-2xl ring-1 ring-ink-700/70 sm:mb-9 sm:w-72"
-            decoding="async"
-            fetchPriority="high"
-          />
-          <p className="eyebrow">Singapore · Chauffeured</p>
-          <h1 className="display mt-4 max-w-2xl text-4xl font-semibold leading-[1.06] text-bone-50 sm:text-6xl">
-            Arrive exactly as you intend to.
-          </h1>
-          <p className="mt-5 max-w-xl text-base leading-relaxed text-bone-400 sm:text-lg">
-            {company?.summary ??
-              "Premium chauffeur and limousine service in Singapore, available 24 hours."}
-          </p>
+        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-5 pb-14 pt-12 lg:grid-cols-[minmax(0,1fr)_22rem] sm:px-8 sm:pt-20">
+          <div>
+            <div className="mb-7 flex items-center gap-3">
+              {/* The crest carries the wordmark; the hero photograph sits beside the
+                  headline at lg and below it on phones, so the copy stays above the fold. */}
+              <img
+                src="/nanyang-logo.jpg"
+                alt="Nanyang Limousine crest"
+                width={512}
+                height={512}
+                className="h-auto w-16 rounded-xl ring-1 ring-ink-700/70 sm:w-20"
+                decoding="async"
+              />
+              <p className="eyebrow">Singapore · Chauffeured</p>
+            </div>
+            <h1 className="display mt-4 max-w-2xl text-4xl font-semibold leading-[1.06] text-bone-50 sm:text-6xl">
+              Arrive exactly as you intend to.
+            </h1>
+            <p className="mt-5 max-w-xl text-base leading-relaxed text-bone-400 sm:text-lg">
+              {company?.summary ??
+                "Premium chauffeur and limousine service in Singapore, available 24 hours."}
+            </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <a href="#book" className="btn-gold">
-              Get an estimate <ArrowRightIcon className="h-4 w-4" />
-            </a>
-            <button type="button" onClick={() => navigate("/track")} className="btn-ghost">
-              Track a booking
-            </button>
-            <a href={ASSISTANT_URL} {...EXTERNAL_LINK_PROPS} className="btn-ghost">
-              <ChatIcon className="h-4 w-4" />
-              Talk to our AI assistant
-            </a>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <a href="#book" className="btn-gold">
+                Get an estimate <ArrowRightIcon className="h-4 w-4" />
+              </a>
+              <button type="button" onClick={() => navigate("/track")} className="btn-ghost">
+                Track a booking
+              </button>
+              <a href={ASSISTANT_URL} {...EXTERNAL_LINK_PROPS} className="btn-ghost">
+                <ChatIcon className="h-4 w-4" />
+                Talk to our AI assistant
+              </a>
+            </div>
+
+            <dl className="mt-12 grid max-w-lg grid-cols-3 gap-6 border-t border-ink-800 pt-7">
+              {stats.map((s) => (
+                <div key={s.label}>
+                  <dt className="display text-2xl font-semibold text-bone-50">{s.value}</dt>
+                  <dd className="mt-0.5 text-xs text-bone-500">{s.label}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
 
-          <dl className="mt-12 grid max-w-lg grid-cols-3 gap-6 border-t border-ink-800 pt-7">
-            {stats.map((s) => (
-              <div key={s.label}>
-                <dt className="display text-2xl font-semibold text-bone-50">{s.value}</dt>
-                <dd className="mt-0.5 text-xs text-bone-500">{s.label}</dd>
-              </div>
-            ))}
-          </dl>
+          <figure className="relative">
+            <img
+              src="/photos/chauffeur-hero.jpg"
+              alt="A Nanyang Limousine chauffeur in a dark suit and tie seated at the wheel of a Toyota Alphard"
+              width={900}
+              height={900}
+              className="aspect-square w-full rounded-2xl object-cover ring-1 ring-ink-700/70 shadow-lift"
+              decoding="async"
+              fetchPriority="high"
+            />
+          </figure>
         </div>
       </section>
 
@@ -122,6 +136,57 @@ export default function HomePage({ fleet, policy, company, navigate }) {
             ))}
           </div>
         )}
+
+        {/* Luggage + Meet & Greet, with the company's own photographs. */}
+        <div className="mt-10 grid gap-6 lg:grid-cols-2">
+          <section className="card overflow-hidden">
+            <div className="grid grid-cols-2 gap-px bg-ink-700/60">
+              <img
+                src="/photos/boot-01.jpg"
+                alt="The Toyota Alphard boot loaded with six large suitcases and a soft travel bag"
+                width={760}
+                height={950}
+                loading="lazy"
+                decoding="async"
+                className="aspect-[4/5] w-full object-cover"
+              />
+              <img
+                src="/photos/boot-02.jpg"
+                alt="The Toyota Alphard boot filled with stacked suitcases, from cabin bags to large cases"
+                width={760}
+                height={950}
+                loading="lazy"
+                decoding="async"
+                className="aspect-[4/5] w-full object-cover"
+              />
+            </div>
+            <div className="px-5 py-4">
+              <h3 className="display text-lg font-semibold text-bone-50">Luggage</h3>
+              <p className="mt-1 text-sm leading-relaxed text-bone-400">
+                With rear seats folded, fewer passengers.
+              </p>
+            </div>
+          </section>
+
+          <section className="card flex flex-col overflow-hidden">
+            <img
+              src="/photos/meet-and-greet.jpg"
+              alt="A Nanyang Limousine staff member in a white uniform shirt pushing a trolley of suitcases at the airport check-in counters"
+              width={700}
+              height={700}
+              loading="lazy"
+              decoding="async"
+              className="aspect-[16/10] w-full object-cover"
+            />
+            <div className="px-5 py-4">
+              <h3 className="display text-lg font-semibold text-bone-50">Meet &amp; Greet</h3>
+              <p className="mt-1 text-sm leading-relaxed text-bone-400">
+                Your chauffeur meets you in the arrival hall with a name placard, and we help
+                with the bags. Available with an arrival booking.
+              </p>
+            </div>
+          </section>
+        </div>
       </section>
 
       {/* Booking */}

@@ -1,7 +1,18 @@
 import { money } from "../lib/format.js";
 import { CheckIcon, UsersIcon, BagIcon } from "./Icons.jsx";
 
+// A photo per vehicle class, where we have one. Keyed by knowledge.json vehicle key so
+// the image follows the data rather than a hard-coded card order.
+const VEHICLE_PHOTOS = {
+  toyota_alphard_vellfire: {
+    src: "/photos/alphard-interior.jpg",
+    alt: "The beige leather captain's chairs and sunroof in the Toyota Alphard / Vellfire cabin",
+  },
+};
+
 export default function FleetCard({ vehicle, capacity, selected, onSelect, currency }) {
+  const photo = VEHICLE_PHOTOS[vehicle.key];
+
   return (
     <button
       type="button"
@@ -13,10 +24,23 @@ export default function FleetCard({ vehicle, capacity, selected, onSelect, curre
           : "border-ink-700/80 bg-ink-900/60 hover:border-ink-600 hover:bg-ink-900"
       }`}
     >
+      {photo && (
+        <img
+          src={photo.src}
+          alt={photo.alt}
+          width={760}
+          height={950}
+          loading="lazy"
+          decoding="async"
+          className="-mx-5 -mt-5 mb-4 aspect-[4/3] w-[calc(100%+2.5rem)] max-w-none rounded-t-2xl object-cover"
+        />
+      )}
+
+      {/* The tick sits below the photo so it never covers the image. */}
       <span
-        className={`absolute right-4 top-4 flex h-6 w-6 items-center justify-center rounded-full border transition ${
-          selected ? "border-gold-500 bg-gold-500 text-ink-950" : "border-ink-600 text-transparent"
-        }`}
+        className={`absolute right-4 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+          photo ? "top-[calc(75%+1rem)]" : "top-4"
+        } ${selected ? "border-gold-500 bg-gold-500 text-ink-950" : "border-ink-600 text-transparent"}`}
       >
         <CheckIcon className="h-3.5 w-3.5" />
       </span>
