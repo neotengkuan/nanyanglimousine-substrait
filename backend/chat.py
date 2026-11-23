@@ -645,6 +645,7 @@ def build_request(
     *,
     question: str,
     memory: dict[str, Any] | None,
+    phone: str | None = None,
 ) -> list[dict[str, Any]]:
     """Assemble the full message list sent upstream.
 
@@ -661,6 +662,18 @@ def build_request(
     mem = memory_block(memory)
     if mem:
         messages.append({"role": "system", "content": mem})
+
+    # The number the customer is chatting from. Without it the model has only whatever it
+    # can read out of prose, and save/forget can end up keyed on different numbers.
+    if phone:
+        messages.append({
+            "role": "system",
+            "content": (
+                "The customer's phone number for this conversation is "
+                f"{phone}. Use exactly this number when calling save_customer_memory or "
+                "forget_customer_memory."
+            ),
+        })
 
     for m in history[-MAX_TURNS:]:
         role = "assistant" if m.role == "assistant" else "user"

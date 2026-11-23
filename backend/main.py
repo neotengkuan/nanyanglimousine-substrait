@@ -707,7 +707,9 @@ async def chat_turn(body: ChatIn):
     latest_user = next((m.content for m in reversed(history) if m.role == "user"), "")
 
     memory = await chat.load_memory(body.phone) if body.phone else None
-    messages = chat.build_request(history, question=latest_user, memory=memory)
+    messages = chat.build_request(
+        history, question=latest_user, memory=memory, phone=body.phone
+    )
 
     booking_out: ChatBooking | None = None
     remembered = False

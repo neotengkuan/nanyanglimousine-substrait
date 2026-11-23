@@ -972,3 +972,41 @@ def test_purge_endpoint_requires_passcode_and_reports(monkeypatch):
                        headers={"X-Admin-Passcode": "pw"}).json()
     assert body["deleted"] == 2
     assert body["retention_months"] == 12
+
+
+def test_phone_reaches_the_model(monkeypatch):
+    """The conversation's number must be in the request, so save and forget agree on it."""
+    msgs = chat.build_request([_user("save my details")], question="save my details",
+                              memory=None, phone="+65 9777 8888")
+    blob = " ".join(m.get("content", "") for m in msgs if m["role"] == "system")
+    assert "+65 9777 8888" in blob
+    assert "forget_customer_memory" in blob
+
+
+def test_forget_uses_the_conversation_number(monkeypatch):
+    """A forget request with no number in the text still deletes, using the chat's number."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    deleted = []
+
+    async def fake_execute(sql, args=()):
+        if sql.strip().upper().startswith("DELETE"):
+            deleted.append(args[0])
+            return 1
+        return 1
+
+    async def fake_call(messages, *, allow_tools=True):
+        return chat.ModelReply(text="Deleted.")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "please forget me"}],
+        "phone": "+65 9777 8888"}).json()
+
+    assert deleted == ["+6597778888"]
+    assert body["forgotten"] is True
