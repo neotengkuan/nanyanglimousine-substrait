@@ -615,3 +615,43 @@ def test_second_identical_trip_is_still_blocked(monkeypatch):
 
     assert creates == [], "the identical trip must not be created twice"
     assert body["booking"]["reference"] == "NL-DUP000"
+
+
+def test_reply_always_carries_the_reference(monkeypatch):
+    """A model that answers with only the phrase must still give the customer their reference.
+
+    Without the reference in the transcript, a later turn cannot tell the trip is already
+    booked — and the customer cannot track it.
+    """
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    turn = {"n": 0}
+
+    async def fake_call(messages, *, allow_tools=True):
+        turn["n"] += 1
+        if turn["n"] == 1:
+            return chat.ModelReply(text="", tool_calls=[_booking_call(
+                "2026-12-25T08:00:00", "8 Jurong East St 13", "airport_arrival")])
+        # Deliberately terse: no reference, exactly like the live failure.
+        return chat.ModelReply(text="request received, awaiting staff confirmation")
+
+    async def fake_create(body):
+        return main.BookingCreated(
+            reference="NL-REF123", status="pending", quoted_total_cents=10700,
+            currency="SGD", pickup_at="2026-12-25T08:00:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="airport_arrival", cross_border=False,
+            staff_confirmation="subject to confirmation")
+
+    monkeypatch.setattr(chat, "call_model", fake_call)
+    monkeypatch.setattr(main, "create_booking", fake_create)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "airport arrival 25 Dec 8am"}]}).json()
+
+    assert body["booking"]["reference"] == "NL-REF123"
+    assert "NL-REF123" in body["reply"], "the reference must be in the reply"
+    assert "awaiting staff confirmation" in body["reply"].lower()
+    assert "confirmed" not in body["reply"].lower().replace("awaiting staff confirmation", "")

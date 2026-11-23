@@ -394,6 +394,15 @@ def _vehicle_name(key: str) -> str:
     return v["name"] if v else key
 
 
+def _booking_reply(booking: ChatBooking) -> str:
+    """The wording every chat booking uses. Never says 'confirmed'."""
+    return (
+        "request received, awaiting staff confirmation. "
+        f"Reference: {booking.reference} — {booking.vehicle_name}, "
+        f"pickup {booking.pickup_at.replace('T', ' ')}."
+    )
+
+
 async def _booking_summary(reference: str) -> ChatBooking | None:
     """An existing booking as the chat card, or None if it can't be read."""
     try:
@@ -800,15 +809,16 @@ async def chat_turn(body: ChatIn):
     text = (reply.text or "").strip()
     if not text:
         if booking_out:
-            text = (
-                f"Booked — your reference is {booking_out.reference}, "
-                f"{booking_out.vehicle_name}, pickup {booking_out.pickup_at.replace('T', ' ')}. "
-                "Staff will confirm the details shortly."
-            )
+            text = _booking_reply(booking_out)
         elif booking_error:
             text = f"I couldn't create that booking: {booking_error}"
         else:
             text = "Sorry — could you say that again?"
+    elif booking_out and booking_out.reference not in text:
+        # The reference must reach the customer — it is both their tracking key and how a
+        # later turn knows the trip is already booked. A model that answers with only the
+        # "awaiting confirmation" phrase would otherwise leave them without one.
+        text = f"{text}\n\nReference: {booking_out.reference}"
 
     return ChatOut(
         reply=text,
