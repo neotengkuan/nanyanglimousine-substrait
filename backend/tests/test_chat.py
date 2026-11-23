@@ -839,8 +839,12 @@ def test_forget_me_deletes_the_row(monkeypatch):
     async def fake_call(messages, *, allow_tools=True):
         return chat.ModelReply(text="I've deleted everything.")
 
+    async def fake_fetch_one(sql, args=()):
+        return {"phone": args[0]} if "customer_memory" in sql else None
+
     monkeypatch.setattr(chat, "call_model", fake_call)
     monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "fetch_one", fake_fetch_one)
     monkeypatch.setattr(chat.db, "is_ready", lambda: True)
 
     body = TestClient(main.app).post("/api/chat", json={
@@ -887,7 +891,11 @@ def test_admin_can_delete_one_memory_row(monkeypatch):
             return 1
         return 0
 
+    async def fake_fetch_one(sql, args=()):
+        return {"phone": args[0]}
+
     monkeypatch.setattr(main.db, "execute", fake_execute)
+    monkeypatch.setattr(main.db, "fetch_one", fake_fetch_one)
     monkeypatch.setattr(main.db, "is_ready", lambda: True)
 
     client = TestClient(main.app)
@@ -1000,8 +1008,12 @@ def test_forget_uses_the_conversation_number(monkeypatch):
     async def fake_call(messages, *, allow_tools=True):
         return chat.ModelReply(text="Deleted.")
 
+    async def fake_fetch_one(sql, args=()):
+        return {"phone": args[0]} if "customer_memory" in sql else None
+
     monkeypatch.setattr(chat, "call_model", fake_call)
     monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "fetch_one", fake_fetch_one)
     monkeypatch.setattr(chat.db, "is_ready", lambda: True)
 
     body = TestClient(main.app).post("/api/chat", json={
@@ -1010,3 +1022,28 @@ def test_forget_uses_the_conversation_number(monkeypatch):
 
     assert deleted == ["+6597778888"]
     assert body["forgotten"] is True
+
+
+def test_delete_reports_deleted_even_when_affected_rows_is_zero(monkeypatch):
+    """A DELETE that removed a real row must report deleted, whatever MySQL returns."""
+    async def fake_execute(sql, args=()):
+        return 0                       # MySQL can report 0 here
+
+    async def fake_fetch_one(sql, args=()):
+        return {"phone": args[0]}      # but the row exists
+
+    monkeypatch.setattr(chat.db, "execute", fake_execute)
+    monkeypatch.setattr(chat.db, "fetch_one", fake_fetch_one)
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+
+    assert __import__("asyncio").run(chat.delete_memory("+65 9777 8888")) is True
+
+
+def test_delete_reports_nothing_when_row_absent(monkeypatch):
+    async def fake_fetch_one(sql, args=()):
+        return None
+
+    monkeypatch.setattr(chat.db, "fetch_one", fake_fetch_one)
+    monkeypatch.setattr(chat.db, "is_ready", lambda: True)
+
+    assert __import__("asyncio").run(chat.delete_memory("+65 9000 0000")) is False

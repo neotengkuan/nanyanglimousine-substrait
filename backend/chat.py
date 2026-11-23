@@ -348,10 +348,12 @@ async def load_memory(phone: str) -> dict[str, Any] | None:
     except Exception:
         pass
     return {
-        "phone": row["phone"],
-        "name": row["customer_name"],
-        "usual_pickup": row["usual_pickup"],
-        "preferred_vehicle": row["preferred_vehicle"],
+        "phone": row.get("phone") if hasattr(row, "get") else row["phone"],
+        "name": row.get("customer_name") if hasattr(row, "get") else row["customer_name"],
+        "usual_pickup": row.get("usual_pickup") if hasattr(row, "get") else row["usual_pickup"],
+        "preferred_vehicle": (
+            row.get("preferred_vehicle") if hasattr(row, "get") else row["preferred_vehicle"]
+        ),
     }
 
 
@@ -365,12 +367,25 @@ def service_now() -> datetime:
 
 
 async def delete_memory(phone: str) -> bool:
-    """Remove the memory row for a number. True if a row was actually deleted."""
+    """Remove the memory row for a number. True if a row was actually deleted.
+
+    Existence is checked by a read first: a DELETE reports 0 affected rows in cases where
+    it genuinely removed something (the same trap as the no-op UPDATE guard), so the
+    affected count alone is not evidence.
+    """
     key = _normalise_phone(phone)
     if not key or not db.is_ready():
         return False
-    affected = await db.execute("DELETE FROM customer_memory WHERE phone = %s", (key,))
-    return bool(affected)
+    try:
+        existing = await db.fetch_one(
+            "SELECT phone FROM customer_memory WHERE phone = %s", (key,)
+        )
+    except Exception:
+        existing = None
+    if existing is None:
+        return False
+    await db.execute("DELETE FROM customer_memory WHERE phone = %s", (key,))
+    return True
 
 
 async def purge_stale_memory(months: int = RETENTION_MONTHS) -> int:
