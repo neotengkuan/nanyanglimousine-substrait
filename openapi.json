@@ -369,6 +369,56 @@
         ]
       }
     },
+    "/api/admin/customer-memory": {
+      "get": {
+        "summary": "Admin Customer Memory",
+        "description": "What the booking chat has remembered, for support and for honouring a deletion.\n\nRead-only, and the phone number is masked to its last four digits: the store is\nkeyed by a full number, but nothing in this response exposes one.",
+        "operationId": "admin_customer_memory_api_admin_customer_memory_get",
+        "parameters": [
+          {
+            "name": "x-admin-passcode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Passcode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerMemoryList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/admin/bookings": {
       "get": {
         "summary": "Admin Bookings",
@@ -1378,6 +1428,105 @@
           "sources"
         ],
         "title": "CrossBorderOut"
+      },
+      "CustomerMemoryList": {
+        "properties": {
+          "table": {
+            "type": "string",
+            "title": "Table"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerMemoryRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "table",
+          "columns",
+          "total",
+          "rows"
+        ],
+        "title": "CustomerMemoryList"
+      },
+      "CustomerMemoryRow": {
+        "properties": {
+          "phone_masked": {
+            "type": "string",
+            "title": "Phone Masked"
+          },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
+          "usual_pickup": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual Pickup"
+          },
+          "preferred_vehicle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Vehicle"
+          },
+          "consent_at": {
+            "type": "string",
+            "title": "Consent At"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "phone_masked",
+          "customer_name",
+          "usual_pickup",
+          "preferred_vehicle",
+          "consent_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CustomerMemoryRow",
+        "description": "One memory row. The phone is masked \u2014 this view never returns a full number."
       },
       "FleetOut": {
         "properties": {

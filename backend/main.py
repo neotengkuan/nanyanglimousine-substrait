@@ -266,6 +266,24 @@ class StatusUpdate(BaseModel):
     admin_notes: str | None = Field(default=None, max_length=2000)
 
 
+class CustomerMemoryRow(BaseModel):
+    """One memory row. The phone is masked — this view never returns a full number."""
+    phone_masked: str
+    customer_name: str | None
+    usual_pickup: str | None
+    preferred_vehicle: str | None
+    consent_at: str
+    created_at: str
+    updated_at: str
+
+
+class CustomerMemoryList(BaseModel):
+    table: str
+    columns: list[str]
+    total: int
+    rows: list[CustomerMemoryRow]
+
+
 class AdminStats(BaseModel):
     pending: int
     confirmed: int
@@ -378,6 +396,12 @@ def _quote_out(q: pricing.Quote) -> QuoteOut:
         staff_confirmation=q.staff_confirmation,
         exact_quote_note=knowledge.exact_quote_note(),
     )
+
+
+def _mask_phone(phone: str | None) -> str:
+    """Last four digits only: '•••• 7788'. Enough to recognise, not enough to contact."""
+    digits = re.sub(r"\D", "", phone or "")
+    return f"•••• {digits[-4:]}" if len(digits) >= 4 else "••••"
 
 
 def _new_reference() -> str:
@@ -860,6 +884,49 @@ async def admin_stats():
         trips_today=int(today["n"]) if today else 0,
         revenue_today_cents=int(today["revenue"]) if today else 0,
         currency=pricing.CURRENCY,
+    )
+
+
+@app.get(
+    "/api/admin/customer-memory",
+    response_model=CustomerMemoryList,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_customer_memory():
+    """What the booking chat has remembered, for support and for honouring a deletion.
+
+    Read-only, and the phone number is masked to its last four digits: the store is
+    keyed by a full number, but nothing in this response exposes one.
+    """
+    _require_db()
+    rows = await db.fetch_all(
+        """
+        SELECT phone, customer_name, usual_pickup, preferred_vehicle,
+               consent_at, created_at, updated_at
+        FROM customer_memory
+        ORDER BY updated_at DESC
+        LIMIT 500
+        """
+    )
+    return CustomerMemoryList(
+        table="customer_memory",
+        columns=[
+            "phone", "customer_name", "usual_pickup", "preferred_vehicle",
+            "consent_at", "created_at", "updated_at",
+        ],
+        total=len(rows),
+        rows=[
+            CustomerMemoryRow(
+                phone_masked=_mask_phone(r["phone"]),
+                customer_name=r["customer_name"],
+                usual_pickup=r["usual_pickup"],
+                preferred_vehicle=r["preferred_vehicle"],
+                consent_at=_iso(r["consent_at"]),
+                created_at=_iso(r["created_at"]),
+                updated_at=_iso(r["updated_at"]),
+            )
+            for r in rows
+        ],
     )
 
 

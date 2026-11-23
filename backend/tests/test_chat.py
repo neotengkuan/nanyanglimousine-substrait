@@ -655,3 +655,54 @@ def test_reply_always_carries_the_reference(monkeypatch):
     assert "NL-REF123" in body["reply"], "the reference must be in the reply"
     assert "awaiting staff confirmation" in body["reply"].lower()
     assert "confirmed" not in body["reply"].lower().replace("awaiting staff confirmation", "")
+
+
+def test_memory_endpoint_masks_phone_numbers(monkeypatch):
+    """The admin view must never return a full phone number."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("ADMIN_PASSCODE", "pw")
+    monkeypatch.setattr(main, "ADMIN_PASSCODE", "pw", raising=False)
+
+    async def fake_all(sql, args=()):
+        return [{
+            "phone": "+6591237788", "customer_name": "Wei Ming",
+            "usual_pickup": "12 Marina Boulevard", "preferred_vehicle": "mercedes_v_series",
+            "consent_at": "2026-11-23T10:00:00", "created_at": "2026-11-23T10:00:00",
+            "updated_at": "2026-11-23T10:00:00",
+        }]
+
+    monkeypatch.setattr(main.db, "fetch_all", fake_all)
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+
+    client = TestClient(main.app)
+    body = client.get("/api/admin/customer-memory", headers={"X-Admin-Passcode": "pw"}).json()
+
+    assert body["table"] == "customer_memory"
+    assert body["total"] == 1
+    row = body["rows"][0]
+    assert row["phone_masked"] == "•••• 7788"
+    # The full number must appear nowhere in the response.
+    assert "91237788" not in str(body)
+    assert row["customer_name"] == "Wei Ming"
+
+
+def test_mask_phone():
+    import main
+    assert main._mask_phone("+6591237788") == "•••• 7788"
+    assert main._mask_phone("9123") == "•••• 9123"
+    assert main._mask_phone(None) == "••••"
+    assert main._mask_phone("12") == "••••"
+
+
+def test_memory_endpoint_requires_the_passcode():
+    from fastapi.testclient import TestClient
+    import main
+    import os
+    os.environ["ADMIN_PASSCODE"] = "pw"
+    main.ADMIN_PASSCODE = "pw"
+    client = TestClient(main.app)
+    assert client.get("/api/admin/customer-memory").status_code == 401
+    assert client.get("/api/admin/customer-memory",
+                      headers={"X-Admin-Passcode": "wrong"}).status_code == 401
