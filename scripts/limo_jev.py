@@ -88,6 +88,7 @@ NO_DRAFT_ACTION: dict[str, str] = {
     "fare_question": "answer the fare question",
     "lost_item": "log the lost item for staff follow-up",
     "change_booking": "update the booking details",
+    "driver_status": "check dispatch and tell the customer where the driver is",
 }
 NO_DRAFT_ACTION_DEFAULT = "continue the conversation"
 
@@ -101,6 +102,7 @@ QUESTIONS: dict[str, dict[str, Any]] = {
         "criteria": {
             "booking": "The customer wants to book or reserve a car, or is giving ride details in order to book.",
             "change_booking": "The customer wants to change or cancel an existing booking.",
+            "driver_status": "The customer asks where the driver or the car is, or whether it is on the way: the ride is due but no car has appeared, and they want to know its location or progress.",
             "fare_question": "The customer asks about a price, rate or charge, or asks for a quote. Asking a price is a fare_question even when the customer also mentions a ride.",
             "complaint": "The customer is complaining about the service, a driver, a charge or a past ride.",
             "lost_item": "The customer says they left or lost an item in the car and wants it back.",
