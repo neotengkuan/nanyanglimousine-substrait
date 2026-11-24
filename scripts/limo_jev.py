@@ -38,7 +38,14 @@ so there is nothing to install.
 Run it from your own terminal with the key exported in the environment:
 
     export TYPESAFE_API_KEY=...
-    python3 limo_jev.py
+    python3 scripts/limo_jev.py                  # the 11 built-in tests
+    python3 scripts/limo_jev.py --message "发送"  # one message
+    python3 scripts/limo_jev.py --message "发送" --draft   # one message, draft ready
+
+With no options it runs the built-in tests, each with its own draft setting.
+--message classifies a single message instead, with no previous assistant
+message; --draft marks a complete booking draft as existing and is only
+meaningful alongside --message.
 
 The key is read only from TYPESAFE_API_KEY. It is never prompted for, never
 written to a file, and never printed.
@@ -46,6 +53,7 @@ written to a file, and never printed.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -414,7 +422,63 @@ def _header() -> str:
 # --------------------------------------------------------------------------
 
 
-def main() -> int:
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="limo_jev.py",
+        description=(
+            "Classify one Nanyang Limousine customer message with Jev and print its "
+            "traffic light. With no options, runs the built-in test cases."
+        ),
+    )
+    parser.add_argument(
+        "--message",
+        metavar="TEXT",
+        help="classify just this message instead of running the built-in tests",
+    )
+    parser.add_argument(
+        "--draft",
+        action="store_true",
+        help=(
+            "treat a complete booking draft as existing; only meaningful with "
+            "--message (the test cases carry their own draft setting)"
+        ),
+    )
+    return parser
+
+
+def classify_one(key: str, message: str, draft: bool) -> int:
+    """Classify a single message from the command line and print it."""
+    print(f"Nanyang Limousine — Jev triage of 1 message (model: {MODEL})")
+    print(f"booking draft complete: {'yes' if draft else 'no'}")
+    print("RED = staff now   AMBER = staff check   GREEN = chatbot can handle")
+    print()
+    print(_header())
+    try:
+        answers = ask_jev(key, message, None, draft)
+    except JevError as exc:
+        print(f" 1  ERROR  {exc}   | {_excerpt(message)}", file=sys.stderr)
+        return 1
+    light, reason = classify(answers, draft)
+    print(format_line(1, message, answers, light, reason, draft))
+    print()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+
+    if args.draft and args.message is None:
+        print(
+            "--draft only applies with --message; the built-in tests carry their own "
+            "draft setting, so run with no options to use those.",
+            file=sys.stderr,
+        )
+        return 2
+
+    if args.message is not None and not args.message.strip():
+        print("--message was empty; nothing to classify.", file=sys.stderr)
+        return 2
+
     key = os.environ.get(API_KEY_ENV, "").strip()
     if not key:
         print(
@@ -425,6 +489,9 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
+
+    if args.message is not None:
+        return classify_one(key, args.message, args.draft)
 
     print(f"Nanyang Limousine — Jev triage of {len(TEST_CASES)} test messages (model: {MODEL})")
     print("RED = staff now   AMBER = staff check   GREEN = chatbot can handle")
@@ -458,4 +525,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
