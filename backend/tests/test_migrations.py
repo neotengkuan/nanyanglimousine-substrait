@@ -112,9 +112,31 @@ def test_v8_adds_the_notification_columns_one_statement_each():
     assert all("," not in s for s in stmts)
 
 
+# ------------------------------------------------------------------ V9 reminders
+
+def test_v9_adds_the_reminder_columns_one_statement_each():
+    stmts = migration("V9__ack_reminders.sql")
+    assert len(stmts) == 5
+    assert all(s.upper().startswith("ALTER TABLE") for s in stmts)
+    assert all("," not in s for s in stmts), "single-clause ALTERs only"
+    joined = " ".join(stmts).upper()
+    for column in ("DRIVER_EMAIL", "REMINDER_ACK_SENT_AT", "REMINDER_ARRIVAL_SENT_AT",
+                   "REMINDER_STATE", "REMINDER_ERROR"):
+        assert f"ADD COLUMN {column}" in joined, column
+
+
+def test_v9_reminder_marks_are_nullable_so_a_booking_waits_for_its_address():
+    """A NULL mark means "not sent", which is what lets an address added later still work."""
+    stmts = migration("V9__ack_reminders.sql")
+    for stmt in stmts:
+        if "REMINDER_" in stmt.upper():
+            assert "DATETIME NULL" in stmt.upper() or "VARCHAR(20) NULL" in stmt.upper() \
+                or "VARCHAR(300) NULL" in stmt.upper()
+
+
 @pytest.mark.parametrize("name", [
     "V5__cases.sql", "V6__booking_acknowledgements.sql", "V7__driver_phone.sql",
-    "V8__case_notify.sql",
+    "V8__case_notify.sql", "V9__ack_reminders.sql",
 ])
 def test_new_migration_has_a_human_comment(name):
     """The existing migrations explain why, not what; keep that up."""

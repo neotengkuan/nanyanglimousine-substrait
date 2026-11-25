@@ -31,6 +31,11 @@ def booking(minutes_from_now=30, driver_acked=False, passenger_acked=False,
         "driver_acked_at": NOW if driver_acked else None,
         "passenger_acked_at": NOW if passenger_acked else None,
         "driver_arrived_at": NOW if driver_arrived else None,
+        # Columns the real candidate query returns; reminders read them.
+        "pickup_location": "Marina Bay Sands", "dropoff_location": "Raffles Hotel",
+        "vehicle_key": "toyota_alphard_vellfire", "driver_name": "Ravi Kumar",
+        "driver_email": None, "customer_email": None,
+        "reminder_ack_sent_at": None, "reminder_arrival_sent_at": None,
     }
 
 
@@ -114,9 +119,19 @@ def written(monkeypatch):
     async def no_email(case):
         return None
 
+    async def fake_by_key(open_key):
+        found = next((c for c in calls if c.get("open_key") == open_key), None)
+        return {"id": 1, **found} if found else None
+
+    async def no_stamp(*a, **k):
+        return None
+
     monkeypatch.setattr(checks.cases, "create_case", fake_create)
     monkeypatch.setattr(checks.cases, "get_case", fake_get)
+    monkeypatch.setattr(checks.cases, "get_case_by_open_key", fake_by_key)
+    monkeypatch.setattr(checks.cases, "set_reminder", no_stamp)
     monkeypatch.setattr(checks.notify, "notify_red", no_email)
+    monkeypatch.setattr(checks.db, "execute", no_stamp)
     return calls
 
 

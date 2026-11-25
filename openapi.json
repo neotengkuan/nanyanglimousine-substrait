@@ -599,7 +599,7 @@
   "/api/admin/cases/{case_id}/whatsapp": {
    "get": {
     "summary": "Prepare a WhatsApp message for the driver",
-    "description": "A prepared wa.me link for the driver on this case's booking.\n\nNothing is sent: the link opens WhatsApp with the message typed in, and staff press\nSend. When the booking has no driver phone there is a `problem` instead of a URL, so\nthe button can say what is missing rather than being mysteriously disabled.",
+    "description": "A prepared wa.me link for the driver or the passenger on this case's booking.\n\nEach role gets **its own** link: a driver must not be able to acknowledge on the\npassenger's behalf, or the acknowledgement stops meaning anything.\n\nNothing is sent: the link opens WhatsApp with the message typed in, and staff press\nSend. When the person's phone is not on the booking there is a `problem` instead of a\nURL, so the button can say what is missing rather than being mysteriously disabled.",
     "operationId": "admin_case_whatsapp_api_admin_cases__case_id__whatsapp_get",
     "parameters": [
      {
@@ -609,6 +609,16 @@
       "schema": {
        "type": "integer",
        "title": "Case Id"
+      }
+     },
+     {
+      "name": "role",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "driver",
+       "title": "Role"
       }
      },
      {
@@ -1494,6 +1504,17 @@
       ],
       "title": "Driver Phone"
      },
+     "driver_email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver Email"
+     },
      "admin_notes": {
       "anyOf": [
        {
@@ -1540,6 +1561,7 @@
      "currency",
      "driver_name",
      "driver_phone",
+     "driver_email",
      "admin_notes",
      "created_at"
     ],
@@ -1983,6 +2005,28 @@
        }
       ],
       "title": "Notify Error"
+     },
+     "reminder_state": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reminder State"
+     },
+     "reminder_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reminder Error"
      }
     },
     "type": "object",
@@ -2227,6 +2271,11 @@
      "ran_at": {
       "type": "string",
       "title": "Ran At"
+     },
+     "reminded": {
+      "type": "integer",
+      "title": "Reminded",
+      "default": 0
      }
     },
     "type": "object",
@@ -3110,6 +3159,18 @@
        }
       ],
       "title": "Driver Phone"
+     },
+     "driver_email": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 254
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver Email"
      },
      "admin_notes": {
       "anyOf": [

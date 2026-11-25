@@ -1,11 +1,13 @@
-"""Email the owner when a RED case is created. A courtesy, never a dependency.
+"""Outgoing email: the owner alert on a RED case, and the acknowledgement reminders.
 
-The case exists before this runs and remains whatever happens here: the send is a
-background task, its failure is recorded on the case row (`notify_state`,
-`notify_error`), and nothing about it can fail the request that created the case.
+Both go through Gmail SMTP with an App Password. One module, because there is one sender:
+`GMAIL_USER` is the Gmail account that authenticates, and it is also where the owner alert
+goes unless `OWNER_EMAIL` says otherwise.
 
-Gmail SMTP with an App Password, not the account password — the secret is
-`GMAIL_APP_PASSWORD` and it must never appear in `notify_error`, which staff can read.
+Nothing here is allowed to be load-bearing. The case exists before an alert runs and
+remains whatever happens; a reminder is a courtesy on top of the acknowledgement check,
+and its failure is recorded for staff rather than raised. The App Password must never
+appear in a stored error, which staff can read.
 """
 from __future__ import annotations
 
@@ -29,13 +31,19 @@ STATE_SKIPPED = "skipped"
 STATE_FAILED = "failed"
 
 
-def config() -> tuple[str, str] | None:
-    """(owner, password), or None when the feature is not configured."""
-    owner = (os.getenv("OWNER_EMAIL") or "").strip()
+def config() -> tuple[str, str, str] | None:
+    """(user, password, owner_recipient), or None when email is not configured.
+
+    `GMAIL_USER` is the account that authenticates. The owner alert goes to
+    `OWNER_EMAIL` when set (so a class demo can send from a Gmail account to a different
+    inbox), otherwise to `GMAIL_USER` itself.
+    """
+    user = (os.getenv("GMAIL_USER") or "").strip()
     password = (os.getenv("GMAIL_APP_PASSWORD") or "").strip()
-    if not owner or not password:
+    if not user or not password:
         return None
-    return owner, password
+    owner = (os.getenv("OWNER_EMAIL") or "").strip() or user
+    return user, password, owner
 
 
 def body(case: dict) -> str:
@@ -51,10 +59,35 @@ def body(case: dict) -> str:
     )
 
 
+# Below this many characters a "fragment of the password" is more likely to be ordinary
+# text than a leak, so masking only starts here.
+_MIN_FRAGMENT = 8
+
+
 def _redact(text: str, secret: str | None) -> str:
-    """Strip the app password from anything that will be stored or logged."""
-    if secret:
-        text = text.replace(secret, "***")
+    """Strip the app password from anything that will be stored or logged.
+
+    Order matters: replace, *then* truncate. Cutting first could leave a readable piece
+    of the password at the tail.
+
+    A second pass catches the common partial-echo shape — an exception whose message
+    ends with the first N characters of the credential — by masking a surviving prefix
+    of the secret at the end of the text. It does not try to find fragments in the
+    middle of a sentence: over-masking ordinary error text would hide the actual cause.
+    """
+    if not secret:
+        return text[:300]
+
+    text = text.replace(secret, "***")
+
+    # A truncated echo usually arrives quoted — "auth said 'abcd efgh'" — so look through
+    # any trailing punctuation and whitespace before deciding what the tail is.
+    body = text.rstrip(" \t\r\n'\".,;:()[]")
+    tail_start = len(body)
+    for size in range(min(len(secret) - 1, 64), _MIN_FRAGMENT - 1, -1):
+        if body.endswith(secret[:size]):
+            text = body[: tail_start - size] + "***" + text[tail_start:]
+            break
     return text[:300]
 
 
@@ -73,9 +106,9 @@ async def notify_red(case: dict) -> None:
         await _record(case["id"], STATE_SKIPPED, None)
         return
 
-    owner, password = configured
+    user, password, owner = configured
     message = EmailMessage()
-    message["From"] = owner
+    message["From"] = user
     message["To"] = owner
     message["Subject"] = f"[Nanyang] RED case: {case.get('booking_reference') or case.get('origin')}"
     message.set_content(body(case))
@@ -83,7 +116,7 @@ async def notify_red(case: dict) -> None:
     try:
         # smtplib blocks; run it in the threadpool so a slow Gmail does not hold the event
         # loop for every other request (the same trap the Jev call had).
-        await run_in_threadpool(_send, owner, password, message)
+        await run_in_threadpool(_send, user, password, message)
     except Exception as exc:       # noqa: BLE001 — the case is already safe
         detail = _redact(f"{type(exc).__name__}: {exc}", password)
         log.warning("owner email failed for case %s: %s", case.get("id"), detail)

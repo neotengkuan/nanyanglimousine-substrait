@@ -19,6 +19,7 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
   const [busy, setBusy] = useState(false);
   const [driver, setDriver] = useState(booking.driver_name || "");
   const [driverPhone, setDriverPhone] = useState(booking.driver_phone || "");
+  const [driverEmail, setDriverEmail] = useState(booking.driver_email || "");
   const [err, setErr] = useState("");
 
   const patch = async (payload) => {
@@ -142,13 +143,24 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
             value={driverPhone}
             onChange={(e) => setDriverPhone(e.target.value)}
           />
+          <input
+            aria-label={`Driver email for ${booking.reference}`}
+            placeholder="driver@email"
+            type="email"
+            className="field !w-40 !px-2.5 !py-1.5 !text-xs"
+            value={driverEmail}
+            onChange={(e) => setDriverEmail(e.target.value)}
+          />
           <button
             type="button"
-            onClick={() => patch({ driver_name: driver, driver_phone: driverPhone })}
+            onClick={() =>
+              patch({ driver_name: driver, driver_phone: driverPhone, driver_email: driverEmail })
+            }
             disabled={
               busy ||
               (driver === (booking.driver_name || "") &&
-                driverPhone === (booking.driver_phone || ""))
+                driverPhone === (booking.driver_phone || "") &&
+                driverEmail === (booking.driver_email || ""))
             }
             className="btn-ghost !px-3 !py-1.5 !text-xs"
           >

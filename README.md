@@ -124,20 +124,42 @@ before pickup (the API refuses earlier, so arrival cannot be claimed a day ahead
 Feedback is triaged **after** the acknowledgement is recorded, so a slow Jev can never
 cost someone their acknowledgement; AMBER/RED feedback raises an `ack` case.
 
-### WhatsApp driver
+### Reminder emails
 
-Cases with a booking show a **WhatsApp driver** button. It opens `wa.me` with the
-reference, pickup time and place and the driver's acknowledgement link already in the
-message box — **staff press Send**. The app never messages anyone. The number comes from
-the `driver_phone` column, editable on the dispatch board next to the driver's name; a
-booking without one shows what is missing instead of a dead button.
+Each check rule also emails the people still missing their action:
+
+| When | Who | What |
+| --- | --- | --- |
+| pickup − 60 min | driver and passenger, each their own link | "please acknowledge this pickup" |
+| pickup − 15 min | driver | "please confirm you have arrived" |
+
+Only the side that is still outstanding is mailed — nobody who has already acknowledged
+gets nagged. A reminder is sent **once**: the booking carries `reminder_ack_sent_at` and
+`reminder_arrival_sent_at`, and the stamp is written when the email is *dispatched*, even
+if it fails, because retrying a broken Gmail login every five minutes for an hour is the
+duplicate blast the rule exists to prevent. The failure is recorded on that rule's **case**
+(`reminder_state` / `reminder_error`) where staff can see it. A booking with no address on
+file is not stamped, so adding the address later still gets the reminder.
+
+### WhatsApp driver and passenger
+
+Cases with a booking show two buttons, **WhatsApp driver** and **WhatsApp passenger**.
+Each opens `wa.me` with the reference, pickup time and place and **that person's own**
+acknowledgement link in the message box — **staff press Send**. The app never messages
+anyone. The two links are different on purpose: a driver must not be able to acknowledge
+on the passenger's behalf.
+
+The driver's number and email come from the dispatch board (next to the driver's name);
+the passenger's number is the booking's own contact number. A booking missing one shows
+what is missing instead of a dead button.
 
 ### Environment variables
 
 | Name | Needed for |
 | --- | --- |
 | `TYPESAFE_API_KEY` | triage (chat, ack feedback, New case). Empty ⇒ see above. |
-| `OWNER_EMAIL` + `GMAIL_APP_PASSWORD` | optional: email the owner on a RED case. Gmail **App Password**, not the account password. Both empty ⇒ no email, case marked "not configured". A failed send is shown on the case. |
+| `GMAIL_USER` + `GMAIL_APP_PASSWORD` | **all** outgoing email: the RED-case alert and the acknowledgement reminders. Gmail **App Password**, not the account password. Both empty ⇒ nothing is sent; the case says "not configured" and a reminder is stamped without one. A failed send is shown on the case. |
+| `OWNER_EMAIL` | optional: where the RED-case alert goes, if not `GMAIL_USER` itself. |
 | `APP_BASE_URL` | optional: the origin used in links handed out. Defaults to the request's host, which the ingress sets. |
 
 Secrets are read from the environment only; none is ever in the repo or the browser.

@@ -88,8 +88,8 @@ export const api = {
   adminAckLinks: (passcode, bookingId) =>
     request(`/admin/cases/booking/${bookingId}/links`, { passcode }),
   adminRunCheck: (passcode) => request("/admin/cases/check", { method: "POST", passcode }),
-  adminCaseWhatsApp: (passcode, caseId) =>
-    request(`/admin/cases/${caseId}/whatsapp`, { passcode }),
+  adminCaseWhatsApp: (passcode, caseId, role = "driver") =>
+    request(`/admin/cases/${caseId}/whatsapp?role=${encodeURIComponent(role)}`, { passcode }),
   adminCreateCase: (passcode, payload) =>
     request("/admin/cases", { method: "POST", body: payload, passcode }),
 

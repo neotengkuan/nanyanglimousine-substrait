@@ -56,16 +56,18 @@ function StatusSelect({ value, onChange, disabled }) {
 // Opens WhatsApp with the message already typed; staff press Send. Nothing is sent by
 // this app. The link is prepared by the server (reference, pickup, place, driver's ack
 // link), so the browser only opens it.
-function WhatsAppButton({ item, passcode, onAuthError }) {
+function WhatsAppButton({ item, passcode, role = "driver", onAuthError }) {
   const [state, setState] = useState("idle"); // idle | loading | ready | unavailable
   const [link, setLink] = useState(null);
   const [problem, setProblem] = useState("");
+  const label = role === "driver" ? "WhatsApp driver" : "WhatsApp passenger";
 
   const load = async () => {
     if (state === "loading" || state === "ready") return;
     setState("loading");
     try {
-      const result = await api.adminCaseWhatsApp(passcode, item.id);
+      // Each role is resolved separately, so each person is sent their own link.
+      const result = await api.adminCaseWhatsApp(passcode, item.id, role);
       setLink(result.link);
       setProblem(result.problem || "");
       setState(result.link ? "ready" : "unavailable");
@@ -84,7 +86,7 @@ function WhatsAppButton({ item, passcode, onAuthError }) {
         rel="noopener noreferrer"
         className="btn-ghost !px-3 !py-1.5 !text-xs !border-emerald-500/40 !bg-emerald-500/10 !text-emerald-200"
       >
-        WhatsApp driver
+        {label}
       </a>
     );
   }
@@ -96,9 +98,9 @@ function WhatsAppButton({ item, passcode, onAuthError }) {
         onClick={load}
         disabled={state === "loading"}
         className="btn-ghost !px-3 !py-1.5 !text-xs"
-        title={problem || "Prepare a WhatsApp message for the driver"}
+        title={problem || `Prepare a WhatsApp message for the ${role}`}
       >
-        {state === "loading" ? <Spinner className="h-3 w-3" /> : "WhatsApp driver"}
+        {state === "loading" ? <Spinner className="h-3 w-3" /> : label}
       </button>
       {state === "unavailable" && problem && (
         <span className="mt-1 text-[11px] text-bone-500">{problem}</span>
@@ -255,6 +257,14 @@ function CaseRow({ item, passcode, onChanged, onAuthError }) {
           {item.intent || "—"} · {jevNumbers(item)}
         </span>
       </p>
+      {item.reminder_state === "failed" && (
+        <p className="mt-1 text-xs text-rose-300" title={item.reminder_error || undefined}>
+          Reminder email failed: {item.reminder_error || "unknown error"}
+        </p>
+      )}
+      {item.reminder_state === "sent" && item.reminder_error && (
+        <p className="mt-1 text-xs text-bone-500">{item.reminder_error}</p>
+      )}
       {item.notify_state && item.notify_state !== "sent" && (
         <p className="mt-1 text-xs text-rose-300" title={item.notify_error || undefined}>
           {item.notify_state === "failed"
@@ -266,7 +276,10 @@ function CaseRow({ item, passcode, onChanged, onAuthError }) {
       <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-ink-700/60 pt-3">
         <StatusSelect value={item.status} onChange={change} disabled={busy} />
         {item.booking_reference && (
-          <WhatsAppButton item={item} passcode={passcode} onAuthError={onAuthError} />
+          <>
+            <WhatsAppButton item={item} passcode={passcode} role="driver" onAuthError={onAuthError} />
+            <WhatsAppButton item={item} passcode={passcode} role="passenger" onAuthError={onAuthError} />
+          </>
         )}
         {item.status === "resolved" && item.resolved_at && (
           <span className="text-xs text-bone-500">resolved {whenLabel(item.resolved_at)}</span>
@@ -353,8 +366,13 @@ export default function CasesPage() {
     try {
       const r = await api.adminRunCheck(passcode);
       setCheckNote(
-        `${r.created === 0 ? "No new cases" : `${r.created} new case${r.created === 1 ? "" : "s"}`}` +
-          (r.pruned ? ` · ${r.pruned} old resolved case${r.pruned === 1 ? "" : "s"} removed` : "")
+        [
+          r.created === 0 ? "No new cases" : `${r.created} new case${r.created === 1 ? "" : "s"}`,
+          r.reminded ? `${r.reminded} reminder${r.reminded === 1 ? "" : "s"} sent` : null,
+          r.pruned ? `${r.pruned} old resolved case${r.pruned === 1 ? "" : "s"} removed` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
       );
       await load(passcode, tab);
       // We just ran it, so say so — after the reload, which carries the server's own

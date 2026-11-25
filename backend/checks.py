@@ -1,12 +1,18 @@
 """The acknowledgement check: bookings that are about to need a person.
 
-Two independent rules, both evaluated **before pickup only**:
+Two independent rules, both evaluated **before pickup only**, and a reminder for each
+rule's people (see `reminders`):
 
   * `missing-ack`   — pickup is in the next 60 minutes and the driver's or the
     passenger's acknowledgement is missing. One case per booking, whatever is missing.
   * `driver-arrival` — pickup is in the next 15 minutes and the driver has not confirmed
     "arrived at the pickup point". A separate rule about a separate fact (V6, N14): a
     driver can have accepted the trip and still not be at the kerb.
+
+Each rule also emails the people still missing their action: the acknowledgement reminder
+at T-60 (driver and passenger, each their own link), the arrival reminder at T-15 (driver).
+The booking carries a stamp per kind so the same reminder is never sent twice; the case
+carries the outcome so a failed send is visible to staff.
 
 Both can fire for one booking, and should: at T-20 the booking is missing acknowledgements
 *and* missing arrival, which are two different problems for staff to chase.
@@ -22,10 +28,13 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+import logging
+
 import cases
 import chat
 import db
 import notify
+import reminders
 
 # The windows, as constants so the boundary tests and the page copy agree.
 ACK_WINDOW = timedelta(minutes=60)
@@ -33,6 +42,8 @@ ARRIVAL_WINDOW = timedelta(minutes=15)
 
 RULE_MISSING_ACK = "missing-ack"
 RULE_DRIVER_ARRIVAL = "driver-arrival"
+
+log = logging.getLogger(__name__)
 
 _STATUSES_TO_SKIP = ("cancelled", "completed")
 
@@ -91,6 +102,9 @@ async def candidates(now: datetime) -> list[dict]:
     return await db.fetch_all(
         """
         SELECT b.id AS booking_id, b.reference, b.status, b.pickup_at,
+               b.pickup_location, b.dropoff_location, b.vehicle_key, b.driver_name,
+               b.driver_email, b.customer_email,
+               b.reminder_ack_sent_at, b.reminder_arrival_sent_at,
                MAX(CASE WHEN a.role = 'driver'    THEN a.acknowledged_at END) AS driver_acked_at,
                MAX(CASE WHEN a.role = 'passenger' THEN a.acknowledged_at END) AS passenger_acked_at,
                MAX(CASE WHEN a.role = 'driver'    THEN a.arrived_at      END) AS driver_arrived_at
@@ -99,24 +113,100 @@ async def candidates(now: datetime) -> list[dict]:
         WHERE b.status NOT IN ('cancelled', 'completed')
           AND b.pickup_at >= %s
           AND b.pickup_at < %s
-        GROUP BY b.id, b.reference, b.status, b.pickup_at
+        GROUP BY b.id, b.reference, b.status, b.pickup_at,
+                 b.pickup_location, b.dropoff_location, b.vehicle_key, b.driver_name,
+                 b.driver_email, b.customer_email,
+                 b.reminder_ack_sent_at, b.reminder_arrival_sent_at
         ORDER BY b.pickup_at
         """,
         (start, end),
     )
 
 
-async def run(now: datetime | None = None) -> dict:
-    """Run both rules once. Returns {'created': n, 'ran_at': iso}.
+# One rule, one reminder, one stamp. The rule names and the reminder kinds differ on
+# purpose: `driver-arrival` is what is wrong, `arrival` is what is sent.
+RULE_REMINDER = {
+    RULE_MISSING_ACK: (reminders.KIND_ACK, "reminder_ack_sent_at"),
+    RULE_DRIVER_ARRIVAL: (reminders.KIND_ARRIVAL, "reminder_arrival_sent_at"),
+}
 
-    Dedupe is the case table's job: each rule's case carries
+STAMP_SQL = {
+    "reminder_ack_sent_at": "UPDATE bookings SET reminder_ack_sent_at = %s WHERE id = %s",
+    "reminder_arrival_sent_at": (
+        "UPDATE bookings SET reminder_arrival_sent_at = %s WHERE id = %s"
+    ),
+}
+
+
+async def _stamp(booking_id: int, column: str, at: datetime) -> None:
+    await db.execute(STAMP_SQL[column], (at, booking_id))
+
+
+async def _remind(booking: dict, rule: str, case_id: int | None, moment: datetime,
+                  base_url: str | None, stamp_column: str) -> bool:
+    """Send the rule's reminder once. Returns True when an email was actually attempted.
+
+    The stamp is written **before** sending, and written even when the send fails: a
+    stamp is what stops the next five-minute check from trying again, and a broken Gmail
+    login does not heal in five minutes. The failure goes on the case instead.
+    """
+    kind = RULE_REMINDER[rule][0]
+    if booking.get(stamp_column) is not None:
+        return False
+    wanted = reminders.recipients_wanted(booking, kind)
+    if not wanted:
+        # Everyone this reminder concerns has already done their bit.
+        return False
+    if not any((address or "").strip() for _role, address in wanted):
+        # Nobody has an address on file, so there is nothing to send. Leave the stamp
+        # alone: adding the address later must still get the reminder.
+        return False
+    if not base_url:
+        # No way to build a usable link; saying so on the case is better than mailing one
+        # that goes nowhere, and the stamp stays clear so it can be sent later.
+        if case_id is not None:
+            await _record_reminder(case_id, "failed", "no base URL to build the link")
+        return False
+
+    await _stamp(int(booking["booking_id"]), stamp_column, moment)
+    outcome = await reminders.send(booking, kind, base_url)
+
+    if case_id is not None and outcome.attempted:
+        if outcome.failed:
+            await _record_reminder(case_id, "failed", outcome.error)
+        elif outcome.skipped:
+            await _record_reminder(
+                case_id, "sent",
+                "not mailed (no address): " + ", ".join(outcome.skipped),
+            )
+        else:
+            await _record_reminder(case_id, "sent", None)
+    return bool(outcome.attempted)
+
+
+async def _record_reminder(case_id: int, state: str, error: str | None) -> None:
+    try:
+        await cases.set_reminder(case_id, state, error)
+    except Exception:          # noqa: BLE001 — recording must never break the check
+        log.warning("could not record reminder state for case %s", case_id, exc_info=True)
+
+
+async def run(now: datetime | None = None, base_url: str | None = None) -> dict:
+    """Run both rules once. Returns {'created': n, 'reminded': n, 'ran_at': iso}.
+
+    Dedupe of the *case* is the case table's job: each rule's case carries
     `check:<booking_id>:<rule>` as its `open_key`, so re-running — or two tabs both
     polling — adds nothing while the row exists, open or resolved.
+
+    Dedupe of the *reminder* is the booking's stamp, which is separate on purpose: a
+    resolved case must not resurrect, but a reminder that could not be sent (no address
+    yet) should still go out once one is added.
     """
     moment = now or chat.service_now()
     rows = await candidates(moment)
 
     created = 0
+    reminded = 0
     for booking in rows:
         for rule in rules_for(booking, moment):
             case_id = await cases.create_case(
@@ -130,4 +220,21 @@ async def run(now: datetime | None = None) -> dict:
             if case_id is not None:
                 created += 1
                 await notify.notify_red(await cases.get_case(case_id))
-    return {"created": created, "ran_at": moment.strftime("%Y-%m-%dT%H:%M:%S")}
+
+            # The case may already exist from an earlier run; its id is what the reminder
+            # outcome is recorded on either way.
+            target = case_id
+            if target is None:
+                existing = await cases.get_case_by_open_key(
+                    f"check:{booking['booking_id']}:{rule}"
+                )
+                target = existing["id"] if existing else None
+
+            if await _remind(booking, rule, target, moment, base_url,
+                             RULE_REMINDER[rule][1]):
+                reminded += 1
+    return {
+        "created": created,
+        "reminded": reminded,
+        "ran_at": moment.strftime("%Y-%m-%dT%H:%M:%S"),
+    }

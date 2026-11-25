@@ -57,7 +57,7 @@ ORDER BY CASE light WHEN 'RED' THEN 0 WHEN 'AMBER' THEN 1 ELSE 2 END,
 _COLUMNS = (
     "id, origin, contact, message, booking_reference, conversation_id, intent, "
     "urgency, mood, send_now, light, reason, status, resolved_at, created_at, updated_at, "
-    "notify_state, notify_error"
+    "notify_state, notify_error, reminder_state, reminder_error"
 )
 
 
@@ -190,6 +190,26 @@ async def set_status(case_id: int, status: str) -> dict | None:
             (status, case_id),
         )
     return await get_case(case_id)
+
+
+async def get_case_by_open_key(open_key: str) -> dict | None:
+    """The case a dedupe key already produced, if any (used to attach a reminder outcome)."""
+    row = await db.fetch_one(
+        f"SELECT {_COLUMNS} FROM cases WHERE open_key = %s", (open_key,)
+    )
+    return _row(row) if row else None
+
+
+async def set_reminder(case_id: int, state: str, error: str | None) -> None:
+    """Record what happened to the acknowledgement/arrival reminder for one case.
+
+    Kept apart from `notify_state`, which is the owner's RED-case alert; both can be set
+    on one case and they mean different things.
+    """
+    await db.execute(
+        "UPDATE cases SET reminder_state = %s, reminder_error = %s WHERE id = %s",
+        (state, error, case_id),
+    )
 
 
 async def set_notify(case_id: int, state: str, error: str | None) -> None:

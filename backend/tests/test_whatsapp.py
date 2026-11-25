@@ -115,6 +115,7 @@ def _wire_booking(monkeypatch, main, **fields):
     row = {
         "id": 7, "reference": "NL-ABC123", "pickup_at": PICKUP,
         "pickup_location": "Marina Bay Sands", "driver_phone": "+65 9123 4567",
+        "customer_phone": "+65 9123 4001", "customer_email": None,
     }
     row.update(fields)
 
@@ -180,3 +181,54 @@ def test_the_endpoint_sends_nothing(case_client):
 
 async def _coro(value):
     return value
+
+# ------------------------------------------------------ the two buttons
+
+def test_the_passenger_button_uses_the_passengers_own_link(case_client):
+    client, monkeypatch, main = case_client
+    _wire_booking(monkeypatch, main)
+    body = client.get("/api/admin/cases/1/whatsapp?role=passenger",
+                      headers={"X-Admin-Passcode": "pw"}).json()
+
+    assert body["problem"] is None
+    assert body["link"].startswith("https://wa.me/6591234001?text="), "the booking's own number"
+    (text,) = parse_qs(urlparse(body["link"]).query)["text"]
+    assert "P" * 43 in text, "the passenger's token, not the driver's"
+    assert "D" * 43 not in text
+
+
+def test_the_two_buttons_never_share_a_token(case_client):
+    """A driver must not be able to acknowledge on the passenger's behalf."""
+    client, monkeypatch, main = case_client
+    _wire_booking(monkeypatch, main)
+    headers = {"X-Admin-Passcode": "pw"}
+    driver = client.get("/api/admin/cases/1/whatsapp?role=driver", headers=headers).json()
+    passenger = client.get("/api/admin/cases/1/whatsapp?role=passenger", headers=headers).json()
+    assert driver["link"] != passenger["link"]
+
+
+def test_the_driver_is_the_default_role(case_client):
+    client, monkeypatch, main = case_client
+    _wire_booking(monkeypatch, main)
+    with_default = client.get("/api/admin/cases/1/whatsapp",
+                              headers={"X-Admin-Passcode": "pw"}).json()
+    explicit = client.get("/api/admin/cases/1/whatsapp?role=driver",
+                          headers={"X-Admin-Passcode": "pw"}).json()
+    assert with_default == explicit
+
+
+def test_a_passenger_with_no_number_says_so(case_client):
+    client, monkeypatch, main = case_client
+    _wire_booking(monkeypatch, main, customer_phone="")
+    body = client.get("/api/admin/cases/1/whatsapp?role=passenger",
+                      headers={"X-Admin-Passcode": "pw"}).json()
+    assert body["link"] is None
+    assert body["problem"] == "no passenger phone on the booking"
+
+
+def test_an_unknown_role_is_rejected(case_client):
+    client, monkeypatch, main = case_client
+    _wire_booking(monkeypatch, main)
+    r = client.get("/api/admin/cases/1/whatsapp?role=cousin",
+                   headers={"X-Admin-Passcode": "pw"})
+    assert r.status_code == 422

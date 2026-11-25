@@ -32,11 +32,12 @@ def env(monkeypatch):
 
     state = {"check_calls": 0, "prune_calls": 0, "raise": False, "now": datetime(2026, 11, 25, 9, 0)}
 
-    async def fake_run(now=None):
+    async def fake_run(now=None, base_url=None):
         state["check_calls"] += 1
+        state["base_url"] = base_url
         if state["raise"]:
             raise RuntimeError("database hiccup")
-        return {"created": 2, "ran_at": "2026-11-25T09:00:00"}
+        return {"created": 2, "reminded": 1, "ran_at": "2026-11-25T09:00:00"}
 
     async def fake_prune(days=cases.RETENTION_DAYS):
         state["prune_calls"] += 1
@@ -90,7 +91,7 @@ def test_a_failing_check_never_hides_the_queue(env):
 def test_the_button_reports_what_it_did(env):
     client, state, headers = env
     body = client.post("/api/admin/cases/check", headers=headers).json()
-    assert body == {"created": 2, "pruned": 3, "ran_at": "2026-11-25T09:00:00"}
+    assert body == {"created": 2, "pruned": 3, "ran_at": "2026-11-25T09:00:00", "reminded": 1}
 
 
 def test_the_button_bypasses_the_throttle(env):

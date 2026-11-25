@@ -223,6 +223,8 @@ class Booking(BaseModel):
     # Staff-only: never on PublicBooking, because a reference is the only credential a
     # customer has there. Added in V7 for the WhatsApp button.
     driver_phone: str | None
+    # Staff-only, like driver_phone: never on PublicBooking.
+    driver_email: str | None
     admin_notes: str | None
     created_at: str
 
@@ -277,6 +279,7 @@ class StatusUpdate(BaseModel):
     status: str | None = None
     driver_name: str | None = Field(default=None, max_length=120)
     driver_phone: str | None = Field(default=None, max_length=40)
+    driver_email: str | None = Field(default=None, max_length=254)
     admin_notes: str | None = Field(default=None, max_length=2000)
 
 
@@ -339,6 +342,9 @@ class CaseOut(BaseModel):
     # NULL when the owner email does not apply; 'sent' / 'skipped' / 'failed' otherwise.
     notify_state: str | None = None
     notify_error: str | None = None
+    # The acknowledgement/arrival reminder outcome, kept apart from the owner alert.
+    reminder_state: str | None = None
+    reminder_error: str | None = None
 
 
 class CaseList(BaseModel):
@@ -375,6 +381,8 @@ class CheckResult(BaseModel):
     created: int
     pruned: int
     ran_at: str
+    # How many reminders were dispatched this run (one per case-and-kind, at most).
+    reminded: int = 0
 
 
 class AckView(BaseModel):
@@ -642,6 +650,7 @@ def _row_to_booking(row: dict) -> Booking:
         currency=row["currency"],
         driver_name=row["driver_name"],
         driver_phone=row.get("driver_phone") if hasattr(row, "get") else row["driver_phone"],
+        driver_email=row.get("driver_email") if hasattr(row, "get") else row["driver_email"],
         admin_notes=row["admin_notes"],
         created_at=_iso(row["created_at"]),
     )
@@ -828,7 +837,7 @@ async def get_booking(reference: str):
         **booking.model_dump(
             exclude={
                 "customer_name", "customer_email", "customer_phone",
-                "admin_notes", "driver_phone",
+                "admin_notes", "driver_phone", "driver_email",
             }
         )
     )
@@ -1252,18 +1261,19 @@ _last_check_at: datetime | None = None
 log = logging.getLogger(__name__)
 
 
-async def _run_checks() -> CheckResult:
+async def _run_checks(base_url: str | None = None) -> CheckResult:
     """The acknowledgement check plus the 90-day case retention, in one pass.
 
     Both are "housekeeping that needs a clock", and both otherwise wait for someone to
     open the page — so they run together and the page can report one honest timestamp.
     """
-    result = await checks.run()
+    result = await checks.run(base_url=base_url)
     pruned = await cases.prune_resolved(cases.RETENTION_DAYS)
     return CheckResult(
         created=result["created"],
         pruned=pruned,
         ran_at=result["ran_at"],
+        reminded=result.get("reminded", 0),
     )
 
 
@@ -1273,7 +1283,7 @@ async def _run_checks() -> CheckResult:
     dependencies=[Depends(require_admin)],
     summary="List the staff case queue",
 )
-async def admin_cases(status: str | None = None):
+async def admin_cases(request: Request, status: str | None = None):
     """Every case, RED first then AMBER then GREEN, newest first within a light.
 
     `status` picks a tab: `open` (the default: new + in progress), `all`, or one of the
@@ -1289,7 +1299,7 @@ async def admin_cases(status: str | None = None):
     now = _now_local()
     if _last_check_at is None or (now - _last_check_at).total_seconds() >= 60:
         try:
-            ran = await _run_checks()
+            ran = await _run_checks(_base_url(request))
             _last_check_at = now
         except Exception:      # noqa: BLE001 — a failed check must not hide the queue
             log.warning("acknowledgement check failed on queue open", exc_info=True)
@@ -1311,12 +1321,12 @@ async def admin_cases(status: str | None = None):
     response_model=CheckResult,
     dependencies=[Depends(require_admin)],
 )
-async def admin_run_check():
+async def admin_run_check(request: Request):
     """Run the acknowledgement check and the retention sweep now (the page's button)."""
     _require_db()
     global _last_check_at
     try:
-        result = await _run_checks()
+        result = await _run_checks(_base_url(request))
     except Exception as exc:   # noqa: BLE001
         log.warning("manual check failed", exc_info=True)
         raise HTTPException(status_code=503, detail="The check could not run just now.") from exc
@@ -1374,46 +1384,62 @@ async def admin_create_case(body: NewCaseIn):
     dependencies=[Depends(require_admin)],
     summary="Prepare a WhatsApp message for the driver",
 )
-async def admin_case_whatsapp(case_id: int, request: Request):
-    """A prepared wa.me link for the driver on this case's booking.
+async def admin_case_whatsapp(case_id: int, request: Request, role: str = "driver"):
+    """A prepared wa.me link for the driver or the passenger on this case's booking.
+
+    Each role gets **its own** link: a driver must not be able to acknowledge on the
+    passenger's behalf, or the acknowledgement stops meaning anything.
 
     Nothing is sent: the link opens WhatsApp with the message typed in, and staff press
-    Send. When the booking has no driver phone there is a `problem` instead of a URL, so
-    the button can say what is missing rather than being mysteriously disabled.
+    Send. When the person's phone is not on the booking there is a `problem` instead of a
+    URL, so the button can say what is missing rather than being mysteriously disabled.
     """
     _require_db()
+    if role not in acks.ROLES:
+        raise HTTPException(status_code=422, detail=f"Unknown role '{role}'.")
     case = await cases.get_case(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail="Case not found.")
     if not case["booking_reference"]:
         raise HTTPException(status_code=404, detail="This case has no booking.")
     booking = await db.fetch_one(
-        "SELECT id, reference, pickup_at, pickup_location, driver_phone "
+        "SELECT id, reference, pickup_at, pickup_location, customer_email, "
+        "driver_phone, customer_phone "
         "FROM bookings WHERE reference = %s",
         (case["booking_reference"],),
     )
     if booking is None:
         raise HTTPException(status_code=404, detail="Booking not found.")
 
+    # The passenger's number is the booking's own contact number; the driver's is the
+    # column staff fill in on the dispatch board.
+    if role == "driver":
+        phone = booking.get("driver_phone")
+        missing = "no driver phone on the booking"
+        unusable = "the driver's phone number is not usable for WhatsApp"
+    else:
+        phone = booking.get("customer_phone")
+        missing = "no passenger phone on the booking"
+        unusable = "the passenger's phone number is not usable for WhatsApp"
+
     problem = None
-    if not (booking.get("driver_phone") or "").strip():
-        problem = "no driver phone on the booking"
+    if not (phone or "").strip():
+        problem = missing
     tokens = await acks.ensure_tokens(int(booking["id"]))
-    driver_token = tokens.get("driver")
-    if driver_token is None:
-        problem = problem or "the driver's acknowledgement link could not be created"
+    if role not in tokens:
+        problem = problem or f"the {role}'s acknowledgement link could not be created"
 
     link = None
     if problem is None:
         link = whatsapp.url(
-            phone=booking["driver_phone"],
+            phone=phone,
             reference=booking["reference"],
             pickup_at=booking["pickup_at"],
             pickup_location=booking["pickup_location"],
-            ack_url=f"{_base_url(request)}/ack/{driver_token}",
+            ack_url=f"{_base_url(request)}/ack/{tokens[role]}",
         )
         if link is None:
-            problem = "the driver's phone number is not usable for WhatsApp"
+            problem = unusable
     return WhatsAppLink(link=link, problem=problem)
 
 
@@ -1580,6 +1606,9 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate):
     if body.driver_phone is not None:
         sets.append("driver_phone = %s")
         args.append(body.driver_phone.strip() or None)
+    if body.driver_email is not None:
+        sets.append("driver_email = %s")
+        args.append(body.driver_email.strip() or None)
     if body.admin_notes is not None:
         sets.append("admin_notes = %s")
         args.append(body.admin_notes.strip() or None)

@@ -68,6 +68,7 @@ def smtp(monkeypatch):
 # ------------------------------------------------------------------- config
 
 def test_without_config_it_records_skipped_and_connects_nowhere(monkeypatch, recorded, smtp):
+    monkeypatch.delenv("GMAIL_USER", raising=False)
     monkeypatch.delenv("OWNER_EMAIL", raising=False)
     monkeypatch.delenv("GMAIL_APP_PASSWORD", raising=False)
 
@@ -78,7 +79,7 @@ def test_without_config_it_records_skipped_and_connects_nowhere(monkeypatch, rec
 
 
 def test_half_configuration_counts_as_unconfigured(monkeypatch, recorded, smtp):
-    monkeypatch.setenv("OWNER_EMAIL", "owner@example.sg")
+    monkeypatch.setenv("GMAIL_USER", "sender@gmail.com")
     monkeypatch.delenv("GMAIL_APP_PASSWORD", raising=False)
 
     import asyncio
@@ -87,6 +88,7 @@ def test_half_configuration_counts_as_unconfigured(monkeypatch, recorded, smtp):
 
 
 def test_non_red_cases_are_not_emailed(monkeypatch, recorded, smtp):
+    monkeypatch.setenv("GMAIL_USER", "sender@gmail.com")
     monkeypatch.setenv("OWNER_EMAIL", "owner@example.sg")
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "secret")
 
@@ -99,6 +101,7 @@ def test_non_red_cases_are_not_emailed(monkeypatch, recorded, smtp):
 # --------------------------------------------------------------------- send
 
 def test_a_configured_red_case_is_sent(monkeypatch, recorded, smtp):
+    monkeypatch.setenv("GMAIL_USER", "sender@gmail.com")
     monkeypatch.setenv("OWNER_EMAIL", "owner@example.sg")
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "app-password")
 
@@ -116,6 +119,7 @@ def test_a_configured_red_case_is_sent(monkeypatch, recorded, smtp):
 
 
 def test_a_failing_send_records_failed_and_the_case_is_untouched(monkeypatch, recorded, smtp):
+    monkeypatch.setenv("GMAIL_USER", "sender@gmail.com")
     monkeypatch.setenv("OWNER_EMAIL", "owner@example.sg")
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "app-password")
     smtp.fail_with = OSError("connection refused")
@@ -131,6 +135,7 @@ def test_a_failing_send_records_failed_and_the_case_is_untouched(monkeypatch, re
 def test_the_app_password_never_reaches_the_stored_error(monkeypatch, recorded, smtp):
     """A password echoed in an SMTP error must be scrubbed before staff can read it."""
     password = "abcd efgh ijkl mnop"
+    monkeypatch.setenv("GMAIL_USER", "sender@gmail.com")
     monkeypatch.setenv("OWNER_EMAIL", "owner@example.sg")
     monkeypatch.setenv("GMAIL_APP_PASSWORD", password)
     smtp.fail_with = RuntimeError(f"535 auth failed for password {password}")
@@ -145,6 +150,7 @@ def test_the_app_password_never_reaches_the_stored_error(monkeypatch, recorded, 
 
 
 def test_the_error_is_truncated_to_fit_the_column(monkeypatch, recorded, smtp):
+    monkeypatch.setenv("GMAIL_USER", "sender@gmail.com")
     monkeypatch.setenv("OWNER_EMAIL", "owner@example.sg")
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "p")
     smtp.fail_with = RuntimeError("x" * 5000)
@@ -155,6 +161,7 @@ def test_the_error_is_truncated_to_fit_the_column(monkeypatch, recorded, smtp):
 
 
 def test_a_failure_to_record_the_state_does_not_escape(monkeypatch, smtp):
+    monkeypatch.setenv("GMAIL_USER", "sender@gmail.com")
     monkeypatch.setenv("OWNER_EMAIL", "owner@example.sg")
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "p")
 
@@ -215,3 +222,23 @@ def test_creating_a_manual_red_case_emails_the_owner(monkeypatch):
     )
     assert r.status_code == 201
     assert emailed == [21]
+
+def test_redaction_masks_the_password_and_its_trailing_fragment():
+    import notify
+
+    password = "abcd efgh ijkl mnop"
+    assert notify._redact(f"auth failed for {password}", password) == "auth failed for ***"
+    # A library that echoes a truncated credential: the tail is a prefix of the secret.
+    assert notify._redact("auth said 'abcd efgh'", password) == "auth said '***'"
+    # Ordinary text is left alone.
+    assert notify._redact("connection refused", password) == "connection refused"
+
+
+def test_redaction_truncates_after_masking_not_before():
+    """A secret sitting across the cut must not survive as a fragment."""
+    import notify
+
+    password = "abcd efgh ijkl mnop"
+    out = notify._redact("x" * 290 + password, password)
+    assert "abcd" not in out
+    assert len(out) <= 300
