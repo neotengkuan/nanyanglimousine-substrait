@@ -1554,3 +1554,85 @@ def test_an_unambiguous_date_books_without_the_guard(monkeypatch):
     }).json()
     assert len(made) == 1
     assert body["booking"]["reference"] == "NL-PLAIN"
+
+
+# -------------------------------- the guard must hold across turns, not just one message
+
+def test_the_date_mentioned_two_turns_back_still_guards_the_booking(monkeypatch):
+    """Found live: "next Friday", then details in the next turn, booked without the date.
+
+    The ambiguity is in the conversation, not the latest message.
+    """
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+    made = []
+
+    async def fake_create(body):
+        made.append(body)
+        return main.BookingCreated(
+            reference="NL-TWOTURN", status="pending", quoted_total_cents=8500,
+            currency="SGD", pickup_at="2026-11-27T09:00:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="point_to_point", cross_border=False, staff_confirmation="x")
+
+    monkeypatch.setattr(main, "create_booking", fake_create)
+
+    async def model(messages, *, allow_tools=True):
+        return chat.ModelReply(text="", tool_calls=[chat.ToolCall("create_booking", {
+            "customer_name": "Amelia Tan", "customer_phone": "+65 9123 4001",
+            "service_type": "point_to_point", "vehicle_key": "toyota_alphard_vellfire",
+            "pickup_at": "2026-11-27T09:00:00", "pickup_location": "Changi T3"})])
+
+    monkeypatch.setattr(chat, "call_model", model)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    import jev
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: None)
+
+    body = TestClient(main.app).post("/api/chat", json={"messages": [
+        {"role": "user", "content": "I need a car next Friday at 9am"},
+        {"role": "assistant", "content": "Happy to help — what's your name and pickup?"},
+        {"role": "user", "content": "Amelia Tan, 9123 4001, from Changi T3"},
+    ], "conversation_id": "c-two"}).json()
+
+    assert made == [], "the ambiguous date was two turns back; it must still be confirmed"
+
+
+def test_a_date_read_back_in_an_earlier_turn_counts(monkeypatch):
+    """The normal flow: the assistant already said the date, the customer agreed."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+    made = []
+
+    async def fake_create(body):
+        made.append(body)
+        return main.BookingCreated(
+            reference="NL-CONFIRMED", status="pending", quoted_total_cents=8500,
+            currency="SGD", pickup_at="2026-11-27T09:00:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="point_to_point", cross_border=False, staff_confirmation="x")
+
+    monkeypatch.setattr(main, "create_booking", fake_create)
+
+    async def model(messages, *, allow_tools=True):
+        return chat.ModelReply(text="", tool_calls=[chat.ToolCall("create_booking", {
+            "customer_name": "Amelia Tan", "customer_phone": "+65 9123 4001",
+            "service_type": "point_to_point", "vehicle_key": "toyota_alphard_vellfire",
+            "pickup_at": "2026-11-27T09:00:00", "pickup_location": "Changi T3"})])
+
+    monkeypatch.setattr(chat, "call_model", model)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    import jev
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: None)
+
+    body = TestClient(main.app).post("/api/chat", json={"messages": [
+        {"role": "user", "content": "I need a car next Friday at 9am"},
+        {"role": "assistant", "content": "Friday 27 Nov — is that right?"},
+        {"role": "user", "content": "Yes. Amelia Tan, 9123 4001, from Changi T3"},
+    ], "conversation_id": "c-confirmed"}).json()
+
+    assert len(made) == 1
+    assert body["booking"]["reference"] == "NL-CONFIRMED"

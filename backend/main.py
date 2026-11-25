@@ -1106,9 +1106,14 @@ async def chat_turn(body: ChatIn, background: BackgroundTasks):
                 else "There were no details saved for that number, so there was nothing to delete."
             )
 
-    # Whether this turn's customer message held an ambiguous date, which needs reading
-    # back before a booking can be made. Computed once, from the message that prompted it.
-    latest_user_ambiguous = chat.has_ambiguous_date(latest_user)
+    # Whether the *conversation* contains an ambiguous date that must be read back before
+    # a booking can be made. Not just the latest message: a customer says "next Friday" and
+    # then answers "Amelia Tan, 9123 4001, from Changi T3" in the next turn — the date that
+    # needs confirming is one turn back. Found live: the single-message case was guarded
+    # correctly, but this two-turn shape booked without ever naming the date.
+    ambiguous_date_in_chat = any(
+        chat.has_ambiguous_date(m.content or "") for m in history if m.role == "user"
+    )
 
     # Tool loop. The first pass lets the model act; if it acted, the request is re-sent so
     # it can phrase the result. Each tool may run at most once per turn: a second
@@ -1192,10 +1197,14 @@ async def chat_turn(body: ChatIn, background: BackgroundTasks):
                 # wish — the model can skip it — so the call is refused here and the model
                 # is told why, which makes it say the date in its next reply.
                 pickup_value = str(call.arguments.get("pickup_at") or "")
-                if (
-                    latest_user_ambiguous
-                    and not chat.states_date(reply.text or "", pickup_value)
-                ):
+                # The date may have been read back in an earlier assistant turn — that is
+                # the normal case when the customer confirms before giving their details —
+                # so this turn's reply and the transcript before it both count.
+                said_the_date = chat.states_date(reply.text or "", pickup_value) or any(
+                    chat.states_date(m.content or "", pickup_value)
+                    for m in history if m.role == "assistant"
+                )
+                if ambiguous_date_in_chat and not said_the_date:
                     result = {
                         "ok": False,
                         "needs_date_confirmation": True,
