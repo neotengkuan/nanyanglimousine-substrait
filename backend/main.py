@@ -1110,7 +1110,23 @@ async def chat_turn(body: ChatIn, background: BackgroundTasks):
     # it can phrase the result. Each tool may run at most once per turn: a second
     # create_booking in one turn is a duplicate, which happened before this guard.
     for pass_no in range(3):
-        reply = await chat.call_model(messages)
+        try:
+            # Retries once internally; raises only if the model still cannot answer.
+            reply = await chat.call_model_with_retry(messages)
+        except chat.ChatUnavailable as exc:
+            # Never a 500: the message was received and the chat is working, only the
+            # model is not. Anything the tools already did survives on the card; the text
+            # is the one thing we cannot invent.
+            log.warning("the chat model is unavailable: %s", exc)
+            return ChatOut(
+                reply=chat.FALLBACK_MESSAGE,
+                booking=booking_out,
+                remembered=remembered,
+                forgotten=forgotten,
+                knowledge_used={"fares": 0, "vehicles": 0, "policies": 0},
+                memory_applied=bool(memory),
+                model=os.getenv("OPENROUTER_MODEL", chat.DEFAULT_MODEL),
+            )
         pending = [c for c in reply.tool_calls if c.name not in acted]
         if not pending:
             break

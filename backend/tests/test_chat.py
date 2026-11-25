@@ -1218,3 +1218,166 @@ def test_a_request_without_an_explicit_now_still_gets_a_clock():
                               memory=None)
     assert any("CURRENT DATE AND TIME" in m["content"]
                for m in msgs if m["role"] == "system")
+
+
+# ------------------------------------------- the model failing: retry once, then a 200
+
+def test_a_transient_model_failure_is_retried_and_succeeds(monkeypatch):
+    """The live 500s were OpenRouter rejecting a request it had just accepted."""
+    import asyncio
+
+    import chat
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    calls = {"n": 0}
+
+    async def flaky(messages, *, allow_tools=True):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise chat.ChatUnavailable("The assistant returned an error (HTTP 400)")
+        return chat.ModelReply(text="ok")
+
+    monkeypatch.setattr(chat, "call_model", flaky)
+    monkeypatch.setattr(chat, "RETRY_PAUSE_SECONDS", 0)
+
+    reply = asyncio.run(chat.call_model_with_retry([{"role": "user", "content": "hi"}]))
+    assert reply.text == "ok"
+    assert calls["n"] == 2, "one retry"
+
+
+def test_two_failures_raise_after_exactly_two_attempts(monkeypatch):
+    import asyncio
+
+    import chat
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    calls = {"n": 0}
+
+    async def always(messages, *, allow_tools=True):
+        calls["n"] += 1
+        raise chat.ChatUnavailable("The assistant could not be reached.")
+
+    monkeypatch.setattr(chat, "call_model", always)
+    monkeypatch.setattr(chat, "RETRY_PAUSE_SECONDS", 0)
+
+    with pytest.raises(chat.ChatUnavailable):
+        asyncio.run(chat.call_model_with_retry([{"role": "user", "content": "hi"}]))
+    assert calls["n"] == 2, "retried once, then gave up — not a retry loop"
+
+
+def test_a_missing_key_is_not_retried(monkeypatch):
+    """Nothing changes between two attempts when there is no key at all."""
+    import asyncio
+
+    import chat
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    calls = {"n": 0}
+
+    async def counted(*a, **k):
+        calls["n"] += 1
+        return chat.ModelReply(text="should not get here")
+
+    monkeypatch.setattr(chat, "call_model", counted)
+    with pytest.raises(chat.ChatUnavailable):
+        asyncio.run(chat.call_model_with_retry([{"role": "user", "content": "hi"}]))
+    assert calls["n"] == 0
+
+
+def test_the_customer_is_never_given_a_500(monkeypatch):
+    """The whole point: a dead model is a polite 200 with somewhere to go."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    import jev
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: {
+        "intent": jev.Answer("booking", .9, {}), "urgency": jev.Answer(1.0, .9),
+        "mood": jev.Answer(0.0, .9), "send_now": jev.Answer(0.02, None)})
+
+    async def dead(messages, *, allow_tools=True):
+        raise chat.ChatUnavailable("The assistant returned an error (HTTP 400).")
+
+    monkeypatch.setattr(chat, "call_model", dead)
+    monkeypatch.setattr(chat, "RETRY_PAUSE_SECONDS", 0)
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+
+    r = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "hello"}],
+        "conversation_id": "c-down",
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["reply"] == chat.FALLBACK_MESSAGE
+    assert "+65 9619 1711" in body["reply"]
+    assert body["asked_for_contact"] is False
+    assert body["booking"] is None
+
+
+def test_the_fallback_is_logged_with_the_upstream_error(monkeypatch, caplog):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    import jev
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: None)
+
+    async def dead(messages, *, allow_tools=True):
+        raise chat.ChatUnavailable("HTTP 400 from upstream")
+
+    monkeypatch.setattr(chat, "call_model", dead)
+    monkeypatch.setattr(chat, "RETRY_PAUSE_SECONDS", 0)
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+
+    with caplog.at_level("WARNING"):
+        TestClient(main.app).post("/api/chat", json={
+            "messages": [{"role": "user", "content": "hello"}], "conversation_id": "c-d2"})
+
+    text = caplog.text
+    assert "HTTP 400 from upstream" in text, "the upstream error must reach the logs"
+    assert "+65 9619 1711" not in text, "the customer's copy is not an error log"
+
+
+def test_the_fallback_keeps_a_booking_the_tools_already_made(monkeypatch):
+    """If the booking went through before the model died, the customer still gets it."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setattr(main, "create_booking", _fake_create)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    import jev
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: None)
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+
+    calls = {"n": 0}
+
+    async def dies_on_second_pass(messages, *, allow_tools=True):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return chat.ModelReply(text="", tool_calls=[chat.ToolCall("create_booking", {
+                "customer_name": "Amelia Tan", "customer_phone": "+65 9123 4001",
+                "service_type": "point_to_point", "vehicle_key": "toyota_alphard_vellfire",
+                "pickup_at": "2030-12-01T19:30:00", "pickup_location": "Marina Bay Sands"})])
+        raise chat.ChatUnavailable("upstream fell over")
+
+    monkeypatch.setattr(chat, "call_model", dies_on_second_pass)
+    monkeypatch.setattr(chat, "RETRY_PAUSE_SECONDS", 0)
+    monkeypatch.setattr(main, "_booking_summary", _no_summary)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "book it"}], "conversation_id": "c-bk",
+    }).json()
+    assert body["reply"] == chat.FALLBACK_MESSAGE
+    assert body["booking"]["reference"] == "NL-TEST01", "the card survives the failure"
+
+
+async def _fake_create(body):
+    import main
+    return main.BookingCreated(
+        reference="NL-TEST01", status="pending", quoted_total_cents=8500, currency="SGD",
+        pickup_at="2030-12-01T19:30:00", vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+        service_type="point_to_point", cross_border=False, staff_confirmation="x")
+
+
+async def _no_summary(reference):
+    return None

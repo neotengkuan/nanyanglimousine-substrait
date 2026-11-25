@@ -19,7 +19,9 @@ are named and deferred to staff — the model is told this and the prompt repeat
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone as dt_timezone
@@ -32,7 +34,13 @@ import httpx
 import db
 import knowledge
 
+log = logging.getLogger(__name__)
+
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+
+# How long to wait before the single retry. Short: the customer is waiting, and the
+# failures this covers are a moment's hiccup rather than a long outage.
+RETRY_PAUSE_SECONDS = 0.75
 DEFAULT_MODEL = "google/gemini-3.5-flash-lite"
 
 RETENTION_MONTHS = 12    # a memory row unused for this long is removed
@@ -76,6 +84,15 @@ and do not ask again in this conversation.
 
 class ChatUnavailable(RuntimeError):
     """The assistant is not configured or the upstream model failed."""
+
+
+# What the customer is told when the model cannot be reached twice. It names the phone
+# number so the conversation has somewhere to go, and it is deliberately a 200: the chat
+# worked, the model did not, and a 500 tells the customer their message was lost.
+FALLBACK_MESSAGE = (
+    "Sorry, I'm having trouble right now — please try again in a moment, "
+    "or call us on +65 9619 1711"
+)
 
 
 @dataclass
@@ -738,6 +755,41 @@ def contact_block() -> str:
     if company.get("hours"):
         lines.append(f"Hours: {company['hours']}")
     return "\n".join(lines)
+
+
+async def call_model_with_retry(
+    messages: list[dict[str, Any]],
+    *,
+    allow_tools: bool = True,
+    attempts: int = 2,
+) -> "ModelReply":
+    """Call the model, retrying once on an upstream failure.
+
+    Upstream rejections are usually transient — the live 500s were OpenRouter answering
+    HTTP 400 to a request it had accepted moments earlier. One retry costs a couple of
+    seconds and covers the common case; a loop of retries would keep a stuck customer
+    waiting. A missing key is not retried: nothing changes between two attempts.
+
+    Raises ChatUnavailable if every attempt fails, so the caller decides what the customer
+    sees.
+    """
+    if not _api_key():
+        raise ChatUnavailable(
+            "The AI assistant is not configured yet. Set OPENROUTER_API_KEY in the app's settings."
+        )
+    last: ChatUnavailable | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            return await call_model(messages, allow_tools=allow_tools)
+        except ChatUnavailable as exc:
+            last = exc
+            log.warning(
+                "model call failed (attempt %d of %d): %s", attempt + 1, attempts, exc
+            )
+            if attempt + 1 < attempts:
+                await asyncio.sleep(RETRY_PAUSE_SECONDS)
+    assert last is not None
+    raise last
 
 
 def build_request(

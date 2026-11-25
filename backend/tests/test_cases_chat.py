@@ -239,7 +239,8 @@ def test_the_triage_request_starts_before_the_model_call():
         "triage": next(n.lineno for n in ast.walk(handler)
                        if isinstance(n, ast.Attribute) and n.attr == "ask"),
         "model": next(n.lineno for n in ast.walk(handler)
-                      if isinstance(n, ast.Attribute) and n.attr == "call_model"),
+                      if isinstance(n, ast.Attribute)
+                      and n.attr in ("call_model", "call_model_with_retry")),
     }
     assert lines["triage"] < lines["model"], lines
 
