@@ -149,9 +149,85 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
           <CarIcon className="h-3.5 w-3.5" /> Chauffeur: <span className="text-bone-300">{booking.driver_name}</span>
         </p>
       )}
+      <AckLinks booking={booking} passcode={passcode} onAuthError={onAuthError} />
       {err && <p className="mt-2 text-xs text-rose-300">{err}</p>}
       {busy && <Spinner className="mt-2 h-3 w-3 text-gold-400" />}
     </li>
+  );
+}
+
+// Every booking has its two acknowledgement links, whether or not it raised a case. They
+// are minted on first view (lazily, so booking creation stays untouched).
+function AckLinks({ booking, passcode, onAuthError }) {
+  const [open, setOpen] = useState(false);
+  const [links, setLinks] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState("");
+
+  const load = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setLinks(await api.adminAckLinks(passcode, booking.id));
+    } catch (e) {
+      if (e.status === 401) onAuthError();
+      else setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && !links && !busy) load();
+  };
+
+  const copy = async (which, url) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(which);
+      setTimeout(() => setCopied(""), 1500);
+    } catch {
+      setError("Could not copy — select the link and copy it manually.");
+    }
+  };
+
+  return (
+    <div className="mt-2">
+      <button type="button" onClick={toggle} className="text-xs text-bone-500 underline-offset-2 hover:text-bone-300 hover:underline">
+        {open ? "Hide acknowledgement links" : "Acknowledgement links"}
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2 rounded-lg bg-ink-950/60 p-3">
+          {busy && <Spinner className="h-3 w-3 text-gold-400" />}
+          {error && <p className="text-xs text-rose-300">{error}</p>}
+          {links &&
+            ["driver", "passenger"].map((role) => (
+              <div key={role} className="text-xs">
+                <p className="capitalize text-bone-500">{role}</p>
+                <div className="mt-1 flex items-start gap-2">
+                  <code className="min-w-0 flex-1 break-all text-bone-300">{links[role] || "—"}</code>
+                  {links[role] && (
+                    <button
+                      type="button"
+                      onClick={() => copy(role, links[role])}
+                      className="btn-ghost shrink-0 !px-2 !py-1 !text-[10px]"
+                    >
+                      {copied === role ? "Copied" : "Copy"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          <p className="text-[11px] text-bone-500">
+            Links work until 2 hours after pickup. The driver's page also confirms arrival
+            from 30 minutes before pickup.
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 

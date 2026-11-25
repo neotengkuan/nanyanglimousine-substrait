@@ -60,7 +60,40 @@ def test_v5_message_can_hold_a_long_customer_email():
     assert "message" in body and "TEXT" in body.split("message", 1)[1].split("\n")[0]
 
 
-@pytest.mark.parametrize("name", ["V5__cases.sql"])
+# ------------------------------------------------------------------- V6 acks
+
+def test_v6_declares_the_acknowledgement_columns():
+    body = table_body(migration("V6__booking_acknowledgements.sql"),
+                      "booking_acknowledgements")
+    for column in ("booking_id", "role", "token", "acknowledged_at", "arrived_at",
+                   "feedback", "feedback_light", "created_at"):
+        assert column in body, f"booking_acknowledgements.{column} is missing"
+
+
+def test_v6_token_is_long_enough_to_be_the_credential():
+    body = table_body(migration("V6__booking_acknowledgements.sql"),
+                      "booking_acknowledgements")
+    token_line = body.split("token", 1)[1].split("\n")[0]
+    assert "CHAR(43)" in token_line, "43 chars is 32 bytes of base64url"
+    assert "NOT NULL" in token_line
+
+
+def test_v6_is_one_row_per_booking_and_role():
+    sql = "\n".join(migration("V6__booking_acknowledgements.sql"))
+    assert "UNIQUE KEY uq_ack_token (token)" in sql
+    assert "UNIQUE KEY uq_ack_booking_role (booking_id, role)" in sql
+
+
+def test_v6_arrival_time_is_its_own_nullable_column():
+    """Arriving is not acknowledging: it needs a separate fact, not a second light."""
+    body = table_body(migration("V6__booking_acknowledgements.sql"),
+                      "booking_acknowledgements")
+    line = body.split("arrived_at", 1)[1].split("\n")[0]
+    assert "DATETIME" in line and "NULL" in line
+    assert "DEFAULT" not in line, "arrival must be explicitly recorded, never defaulted"
+
+
+@pytest.mark.parametrize("name", ["V5__cases.sql", "V6__booking_acknowledgements.sql"])
 def test_new_migration_has_a_human_comment(name):
     """The existing migrations explain why, not what; keep that up."""
     text = (MIGRATIONS / name).read_text(encoding="utf-8")

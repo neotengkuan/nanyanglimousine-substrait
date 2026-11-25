@@ -85,4 +85,11 @@ export const api = {
     request(`/admin/cases${status && status !== "open" ? `?status=${status}` : ""}`, { passcode }),
   adminCaseStatus: (passcode, id, status) =>
     request(`/admin/cases/${id}`, { method: "PATCH", body: { status }, passcode }),
+  adminAckLinks: (passcode, bookingId) =>
+    request(`/admin/cases/booking/${bookingId}/links`, { passcode }),
+
+  // Public acknowledgement page — the token is the credential.
+  ackGet: (token) => request(`/ack/${encodeURIComponent(token)}`),
+  ackSubmit: (token, payload) =>
+    request(`/ack/${encodeURIComponent(token)}`, { method: "POST", body: payload }),
 };

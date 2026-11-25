@@ -38,7 +38,7 @@ export function Header({ navigate, path, company }) {
           </span>
         </Link>
 
-        <nav className="ml-auto hidden items-center sm:flex">
+        <nav className="ml-auto hidden items-center lg:flex">
           {nav.map((item) => (
             <Link
               key={item.to}
@@ -53,7 +53,7 @@ export function Header({ navigate, path, company }) {
           ))}
         </nav>
 
-        <div className="ml-auto flex items-center gap-2 sm:ml-0">
+        <div className="ml-auto flex items-center gap-2 lg:ml-0">
           <a
             href={ASSISTANT_URL}
             {...EXTERNAL_LINK_PROPS}
@@ -62,11 +62,11 @@ export function Header({ navigate, path, company }) {
             title="Talk to our AI assistant"
           >
             <ChatIcon className="h-4 w-4" />
-            {/* Short label from sm, full label from xl: five nav items plus two buttons
+            {/* Short label always, full label from 2xl: six nav items plus two buttons
                 left the desktop bar wrapping its labels. */}
             <span className="hidden whitespace-nowrap sm:inline">
-              <span className="xl:hidden">AI assistant</span>
-              <span className="hidden xl:inline">Talk to our AI assistant</span>
+              <span className="2xl:hidden">AI assistant</span>
+              <span className="hidden 2xl:inline">Talk to our AI assistant</span>
             </span>
           </a>
 
@@ -82,7 +82,7 @@ export function Header({ navigate, path, company }) {
       </div>
 
       {/* Small screens get the nav on its own row — the header bar has no space for it. */}
-      <nav className="no-scrollbar flex items-center gap-1 overflow-x-auto border-t border-ink-800/70 px-5 py-1.5 sm:hidden">
+      <nav className="no-scrollbar flex items-center gap-1 overflow-x-auto border-t border-ink-800/70 px-5 py-1.5 lg:hidden">
         {nav.map((item) => (
           <Link
             key={item.to}

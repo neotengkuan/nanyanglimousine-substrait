@@ -28,7 +28,9 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
+import acks
 import cases
+import cases_ack
 import cases_chat
 import chat
 import db
@@ -339,6 +341,42 @@ class CaseStatusUpdate(BaseModel):
     status: str
 
 
+class AckView(BaseModel):
+    """What the public acknowledgement page may see: one booking, no contact details."""
+
+    reference: str
+    service_type: str
+    vehicle_name: str
+    pickup_at: str
+    pickup_location: str
+    dropoff_location: str | None
+    passengers: int | None
+    flight_number: str | None
+    role: str
+    acknowledged_at: str | None
+    arrived_at: str | None
+    # Whether the driver's arrival button should be offered now (T-30 min onward).
+    can_arrive: bool
+    expired: bool
+
+
+class AckIn(BaseModel):
+    action: str = Field(default="acknowledge", pattern="^(acknowledge|arrive)$")
+    feedback: str | None = Field(default=None, max_length=1000)
+
+
+class AckResult(BaseModel):
+    acknowledged_at: str | None
+    arrived_at: str | None
+    already: bool
+
+
+class AckLinks(BaseModel):
+    driver: str | None
+    passenger: str | None
+    base_url: str
+
+
 class Me(BaseModel):
     email: str | None
     user: str | None
@@ -461,6 +499,19 @@ def _new_reference() -> str:
 
 def _iso(value) -> str:
     return value.strftime("%Y-%m-%dT%H:%M:%S") if isinstance(value, datetime) else str(value)
+
+
+def _base_url(request: Request) -> str:
+    """The site's own origin, for links the app hands out.
+
+    APP_BASE_URL wins when set (so a WhatsApp message built later still has the right
+    host), otherwise the request's forwarded host is used — the ingress sets it, and
+    guessing a hostname would produce links that look right and go nowhere.
+    """
+    configured = (os.getenv("APP_BASE_URL") or "").strip().rstrip("/")
+    if configured:
+        return configured
+    return str(request.base_url).rstrip("/")
 
 
 def _vehicle_name(key: str) -> str:
@@ -713,6 +764,142 @@ async def get_booking(reference: str):
         **booking.model_dump(
             exclude={"customer_name", "customer_email", "customer_phone", "admin_notes"}
         )
+    )
+
+
+# --------------------------------------------------------- acknowledgement links
+#
+# Public on purpose: a driver or passenger cannot have a login (out of scope), so the
+# token in the URL is the credential. It is 32 random bytes, expires 2 h after pickup, and
+# the page it opens shows one booking with no customer contact details. Nothing here is
+# under /api/admin, and nothing here is listed in an OpenAPI summary that hints at a list.
+
+
+def _ack_pickup(summary: dict) -> datetime:
+    """The pickup as a naive datetime, whichever way the driver gave it back."""
+    value = summary["pickup_at"]
+    if isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value))
+
+
+@app.get("/api/ack/{token}", response_model=AckView)
+async def get_acknowledgement(token: str):
+    """The booking behind an acknowledgement link, or a clear refusal."""
+    _require_db()
+    summary = await acks.resolve(token)
+    if summary is None:
+        # Same shape for unknown and too-short tokens: a prober learns only "not usable".
+        raise HTTPException(status_code=404, detail="That link is not valid.")
+    pickup_at = _ack_pickup(summary)
+    if acks.is_expired(pickup_at):
+        raise HTTPException(
+            status_code=410,
+            detail="This link has expired. Acknowledgement closes 2 hours after pickup.",
+        )
+    return AckView(
+        reference=summary["reference"],
+        service_type=summary["service_type"],
+        vehicle_name=_vehicle_name(summary["vehicle_key"]),
+        pickup_at=_iso(pickup_at),
+        pickup_location=summary["pickup_location"],
+        dropoff_location=summary["dropoff_location"],
+        passengers=summary["passengers"],
+        flight_number=summary["flight_number"],
+        role=summary["role"],
+        acknowledged_at=summary["acknowledged_at"],
+        arrived_at=summary["arrived_at"],
+        can_arrive=summary["role"] == "driver" and acks.arrival_open(pickup_at),
+        expired=False,
+    )
+
+
+@app.post("/api/ack/{token}", response_model=AckResult)
+async def submit_acknowledgement(token: str, body: AckIn):
+    """Record an acknowledgement (and optional feedback) or the driver's arrival."""
+    _require_db()
+    summary = await acks.resolve(token)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="That link is not valid.")
+    pickup_at = _ack_pickup(summary)
+    if acks.is_expired(pickup_at):
+        raise HTTPException(
+            status_code=410,
+            detail="This link has expired. Acknowledgement closes 2 hours after pickup.",
+        )
+
+    booking_id = int(summary["booking_id"])
+    role = str(summary["role"])
+
+    if body.action == "arrive":
+        # Arrival is the driver's own act, and only once the window opens. Refusing
+        # outside it is what makes the 15-minute check mean something.
+        if role != "driver":
+            raise HTTPException(status_code=409, detail="Only the driver's link can confirm arrival.")
+        if not acks.arrival_open(pickup_at):
+            opens = pickup_at - acks.ARRIVE_OPENS
+            raise HTTPException(
+                status_code=409,
+                detail=f"Arrival can be confirmed from {_iso(opens).replace('T', ' ')}.",
+            )
+        before = summary["arrived_at"]
+        arrived_at = await acks.arrive(booking_id)
+        return AckResult(
+            acknowledged_at=summary["acknowledged_at"],
+            arrived_at=_iso(arrived_at),
+            already=bool(before),
+        )
+
+    # Acknowledge: record first, ask questions later. A slow Jev must never cost the
+    # customer their acknowledgement, so triage happens after the write and its failure
+    # produces a case rather than an error.
+    before = summary["acknowledged_at"]
+    acknowledged_at = await acks.acknowledge(booking_id, role, body.feedback)
+
+    feedback = (body.feedback or "").strip()
+    if feedback:
+        case_id = await cases_ack.record_feedback(
+            booking_id=booking_id,
+            role=role,
+            reference=summary["reference"],
+            contact=None,
+            feedback=feedback,
+        )
+        if case_id is not None:
+            # Kept for the case row's provenance; the case itself carries the light.
+            await acks.set_feedback_light(booking_id, role, "triaged")
+
+    return AckResult(
+        acknowledged_at=_iso(acknowledged_at),
+        arrived_at=summary["arrived_at"],
+        already=bool(before),
+    )
+
+
+@app.get(
+    "/api/admin/cases/booking/{booking_id}/links",
+    response_model=AckLinks,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_booking_ack_links(booking_id: int, request: Request):
+    """The two acknowledgement URLs for a booking, whether or not it has a case.
+
+    Every booking needs its links, not just the ones that happened to raise a case — a
+    driver has to be able to acknowledge a quiet trip too. Minting is lazy (see `acks`),
+    so this is also how a booking created before this feature gets its links.
+    """
+    _require_db()
+    booking = await db.fetch_one(
+        "SELECT id FROM bookings WHERE id = %s", (booking_id,)
+    )
+    if booking is None:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    tokens = await acks.ensure_tokens(booking_id)
+    base = _base_url(request)
+    return AckLinks(
+        driver=f"{base}/ack/{tokens['driver']}" if "driver" in tokens else None,
+        passenger=f"{base}/ack/{tokens['passenger']}" if "passenger" in tokens else None,
+        base_url=base,
     )
 
 

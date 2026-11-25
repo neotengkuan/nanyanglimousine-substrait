@@ -1,0 +1,339 @@
+"""The public acknowledgement endpoints: what they show, when they refuse, what they write.
+
+Stubbed database and stubbed Jev, so the boundaries — T-30 min, pickup + 2 h, replay — are
+asserted exactly rather than approximately.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+os.environ.setdefault("OPENROUTER_API_KEY", "test-key-not-real")
+
+import acks  # noqa: E402
+import cases_ack  # noqa: E402
+import jev  # noqa: E402
+
+PICKUP = datetime(2026, 11, 25, 18, 0)
+NOW = datetime(2026, 11, 25, 17, 0)
+TOKEN = "T" * 43
+
+
+def summary(role="driver", acknowledged_at=None, arrived_at=None, pickup=PICKUP):
+    return {
+        "booking_id": 7, "reference": "NL-ABC123", "service_type": "point_to_point",
+        # A real datetime: the route formats it. (An ISO *string* here was the first
+        # fixture bug — it made the route's datetime arithmetic fail, not the app.)
+        "vehicle_key": "toyota_alphard_vellfire", "pickup_at": pickup,
+        "pickup_location": "Marina Bay Sands", "dropoff_location": "Raffles Hotel",
+        "passengers": 2, "flight_number": None, "status": "confirmed", "role": role,
+        "acknowledged_at": acknowledged_at, "arrived_at": arrived_at, "feedback_light": None,
+    }
+
+
+@pytest.fixture
+def client(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+    monkeypatch.setattr(acks, "now", lambda: NOW)
+    return TestClient(main.app)
+
+
+@pytest.fixture
+def case_store(monkeypatch):
+    calls = []
+
+    async def fake_create(**kwargs):
+        calls.append(kwargs)
+        return len(calls)
+
+    monkeypatch.setattr(cases_ack.cases, "create_case", fake_create)
+    return calls
+
+
+def answers(intent="booking", urgency=1.0, mood=0.0, send_now=0.02):
+    return {
+        "intent": jev.Answer(intent, 0.95, {"complaint": 0.02}),
+        "urgency": jev.Answer(urgency, 0.9),
+        "mood": jev.Answer(mood, 0.9),
+        "send_now": jev.Answer(send_now, None),
+    }
+
+
+def _serve(monkeypatch, row, acknowledged=(None, None)):
+    """Wire the four database calls the ack routes make.
+
+    Times come back as ISO strings, exactly as `acks.resolve` formats them — a fake that
+    returns datetimes would let a route pass here and fail in production.
+    """
+    state = {"ack": acknowledged[0], "arrived": acknowledged[1]}
+
+    def iso(value):
+        return value.strftime("%Y-%m-%dT%H:%M:%S") if isinstance(value, datetime) else value
+
+    async def fake_resolve(token):
+        return {
+            **row,
+            "acknowledged_at": iso(state["ack"]),
+            "arrived_at": iso(state["arrived"]),
+        }
+
+    async def fake_acknowledge(booking_id, role, feedback=None):
+        # Model the real write: the first call stamps the time, a replay keeps it.
+        if state["ack"] is None:
+            state["ack"] = NOW
+        return state["ack"]
+
+    async def fake_arrive(booking_id):
+        return state["arrived"]
+
+    async def fake_set_light(*a, **k):
+        return 1
+
+    monkeypatch.setattr(acks, "resolve", fake_resolve)
+    monkeypatch.setattr(acks, "acknowledge", fake_acknowledge)
+    monkeypatch.setattr(acks, "arrive", fake_arrive)
+    monkeypatch.setattr(acks, "set_feedback_light", fake_set_light)
+    return state
+
+
+# -------------------------------------------------------------------- reading
+
+def test_the_page_shows_one_booking_and_no_contact_details(client, monkeypatch):
+    _serve(monkeypatch, summary())
+    body = client.get(f"/api/ack/{TOKEN}").json()
+    assert body["reference"] == "NL-ABC123"
+    assert body["pickup_location"] == "Marina Bay Sands"
+    assert not {"customer_name", "customer_email", "customer_phone", "admin_notes"} & set(body)
+
+
+def test_an_unknown_token_is_a_404(client, monkeypatch):
+    async def fake_resolve(token):
+        return None
+
+    monkeypatch.setattr(acks, "resolve", fake_resolve)
+    assert client.get("/api/ack/" + "x" * 43).status_code == 404
+
+
+def test_an_unknown_and_a_too_short_token_look_the_same(client, monkeypatch):
+    async def fake_resolve(token):
+        return None
+
+    monkeypatch.setattr(acks, "resolve", fake_resolve)
+    unknown = client.get("/api/ack/" + "x" * 43)
+    short = client.get("/api/ack/short")
+    assert unknown.status_code == short.status_code == 404
+    assert unknown.json() == short.json(), "a prober must not learn which one was never minted"
+
+
+@pytest.mark.parametrize(
+    "minutes, expired",
+    # Minutes from pickup: 2 h BEFORE it the link is still fine; 2 h after, and a minute
+    # past that, it is spent.
+    [(-120, False), (0, False), (119, False), (120, False), (121, True)],
+)
+def test_the_link_expires_two_hours_after_pickup(client, monkeypatch, minutes, expired):
+    """At exactly pickup + 2 h the link still works; a minute later it does not."""
+    at = PICKUP + timedelta(minutes=minutes)
+    monkeypatch.setattr(acks, "now", lambda: at)
+    _serve(monkeypatch, summary())
+    r = client.get(f"/api/ack/{TOKEN}")
+    assert (r.status_code == 410) is expired
+
+
+def test_the_expired_message_says_when_it_closed(client, monkeypatch):
+    monkeypatch.setattr(acks, "now", lambda: PICKUP + timedelta(hours=3))
+    _serve(monkeypatch, summary())
+    body = client.get(f"/api/ack/{TOKEN}").json()
+    assert "2 hours after pickup" in body["detail"]
+
+
+# --------------------------------------------------------------- can_arrive
+
+@pytest.mark.parametrize(
+    "minutes_from_pickup, can_arrive",
+    [(-31, False), (-30, True), (0, True), (119, True)],
+)
+def test_the_arrival_button_opens_thirty_minutes_before_pickup(
+    client, monkeypatch, minutes_from_pickup, can_arrive
+):
+    at = PICKUP + timedelta(minutes=minutes_from_pickup)
+    monkeypatch.setattr(acks, "now", lambda: at)
+    _serve(monkeypatch, summary(role="driver"), acknowledged=(NOW, None))
+    assert client.get(f"/api/ack/{TOKEN}").json()["can_arrive"] is can_arrive
+
+
+def test_a_passenger_never_gets_an_arrival_button(client, monkeypatch):
+    _serve(monkeypatch, summary(role="passenger"), acknowledged=(None, None))
+    assert client.get(f"/api/ack/{TOKEN}").json()["can_arrive"] is False
+
+
+# ------------------------------------------------------------- acknowledging
+
+def test_acknowledging_records_the_time(client, monkeypatch, case_store):
+    # Nothing acknowledged yet: `acknowledge` returns the time it just recorded.
+    _serve(monkeypatch, summary(), acknowledged=(None, None))
+    body = client.post(f"/api/ack/{TOKEN}", json={}).json()
+    assert body["acknowledged_at"] == "2026-11-25T17:00:00"
+    assert body["already"] is False
+
+
+def test_a_second_acknowledgement_reports_already_and_keeps_the_time(client, monkeypatch, case_store):
+    # Already acknowledged: the route reports the original time and `already`.
+    _serve(monkeypatch, summary(), acknowledged=(NOW, None))
+    body = client.post(f"/api/ack/{TOKEN}", json={}).json()
+    assert body["already"] is True
+    assert body["acknowledged_at"] == "2026-11-25T17:00:00"
+
+
+def test_acknowledging_after_expiry_writes_nothing(client, monkeypatch, case_store):
+    monkeypatch.setattr(acks, "now", lambda: PICKUP + timedelta(hours=3))
+    _serve(monkeypatch, summary())
+    r = client.post(f"/api/ack/{TOKEN}", json={"feedback": "the driver was rude"})
+    assert r.status_code == 410
+    assert case_store == []
+
+
+# --------------------------------------------------------------------- arrival
+
+def test_arrival_before_the_window_is_refused_and_writes_nothing(client, monkeypatch):
+    monkeypatch.setattr(acks, "now", lambda: PICKUP - timedelta(minutes=31))
+    _serve(monkeypatch, summary(role="driver"))
+
+    called = {"n": 0}
+    import main
+
+    async def fake_arrive_impl(booking_id):
+        called["n"] += 1
+        return NOW
+
+    monkeypatch.setattr(acks, "arrive", fake_arrive_impl)
+    r = client.post(f"/api/ack/{TOKEN}", json={"action": "arrive"})
+    assert r.status_code == 409
+    assert called["n"] == 0, "a driver cannot claim arrival early"
+
+
+def test_arrival_inside_the_window_is_recorded(client, monkeypatch):
+    monkeypatch.setattr(acks, "now", lambda: PICKUP - timedelta(minutes=20))
+    _serve(monkeypatch, summary(role="driver"))
+    arrived = PICKUP - timedelta(minutes=20)
+
+    async def fake_arrive_impl(booking_id):
+        return arrived
+
+    monkeypatch.setattr(acks, "arrive", fake_arrive_impl)
+    body = client.post(f"/api/ack/{TOKEN}", json={"action": "arrive"}).json()
+    assert body["arrived_at"] == "2026-11-25T17:40:00"
+
+
+def test_a_passenger_link_cannot_confirm_arrival(client, monkeypatch):
+    _serve(monkeypatch, summary(role="passenger"))
+    assert client.post(f"/api/ack/{TOKEN}", json={"action": "arrive"}).status_code == 409
+
+
+# -------------------------------------------------------------------- feedback
+
+def test_user_friendly_feedback_creates_no_case(client, monkeypatch, case_store):
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(intent="other"))
+    _serve(monkeypatch, summary(), acknowledged=(NOW, None))
+    client.post(f"/api/ack/{TOKEN}", json={"feedback": "Lovely ride, thank you!"})
+    assert case_store == []
+
+
+def test_feedback_worth_a_person_creates_a_case(client, monkeypatch, case_store):
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(
+        intent="complaint", urgency=4.0, mood=2.0))
+    _serve(monkeypatch, summary(role="driver"), acknowledged=(NOW, None))
+
+    client.post(f"/api/ack/{TOKEN}", json={"feedback": "The driver never showed up."})
+    (case,) = case_store
+    assert case["origin"] == "ack"
+    assert case["light"] == "RED"
+    assert case["booking_reference"] == "NL-ABC123"
+    assert case["message"] == "The driver never showed up."
+
+
+def test_feedback_is_still_triaged_when_jev_is_unavailable(client, monkeypatch, case_store):
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    _serve(monkeypatch, summary(), acknowledged=(None, None))
+
+    body = client.post(f"/api/ack/{TOKEN}", json={"feedback": "something felt off"}).json()
+    assert body["acknowledged_at"] == "2026-11-25T17:00:00", "the ack is recorded first"
+    (case,) = case_store
+    assert (case["light"], case["reason"]) == ("AMBER", "triage unavailable")
+
+
+def test_empty_feedback_creates_no_case(client, monkeypatch, case_store):
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    _serve(monkeypatch, summary(), acknowledged=(NOW, None))
+    client.post(f"/api/ack/{TOKEN}", json={"feedback": "   "})
+    assert case_store == []
+
+
+# ------------------------------------------------------- links for any booking
+
+@pytest.fixture
+def admin(monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "ADMIN_PASSCODE", "pw", raising=False)
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
+    return {"X-Admin-Passcode": "pw"}
+
+
+def test_links_exist_for_a_booking_with_no_case(client, monkeypatch, admin):
+    import main
+
+    async def fake_one(sql, args=()):
+        return {"id": 7}
+
+    async def fake_tokens(booking_id):
+        return {"driver": "D" * 43, "passenger": "P" * 43}
+
+    monkeypatch.setattr(main.db, "fetch_one", fake_one)
+    monkeypatch.setattr(acks, "ensure_tokens", fake_tokens)
+
+    body = client.get("/api/admin/cases/booking/7/links", headers=admin).json()
+    assert body["driver"].endswith("/ack/" + "D" * 43)
+    assert body["passenger"].endswith("/ack/" + "P" * 43)
+    assert body["driver"] != body["passenger"]
+
+
+def test_links_need_the_passcode(client, monkeypatch):
+    import main
+
+    # ADMIN_PASSCODE is module-level state; set it here rather than relying on an earlier
+    # test's fixture (an unconfigured passcode answers 503, not 401).
+    monkeypatch.setattr(main, "ADMIN_PASSCODE", "pw", raising=False)
+    assert client.get("/api/admin/cases/booking/7/links").status_code == 401
+
+
+def test_links_for_a_missing_booking_are_a_404(client, monkeypatch, admin):
+    import main
+
+    async def fake_one(sql, args=()):
+        return None
+
+    monkeypatch.setattr(main.db, "fetch_one", fake_one)
+    assert client.get("/api/admin/cases/booking/999/links", headers=admin).status_code == 404
+
+
+def test_the_configured_base_url_wins_over_the_request_host(monkeypatch):
+    import main
+
+    monkeypatch.setenv("APP_BASE_URL", "https://nanyang.example/")
+
+    class FakeRequest:
+        base_url = "http://internal:8000/"
+
+    assert main._base_url(FakeRequest()) == "https://nanyang.example"

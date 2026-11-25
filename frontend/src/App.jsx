@@ -6,6 +6,7 @@ import HomePage from "./pages/HomePage.jsx";
 import TrackPage from "./pages/TrackPage.jsx";
 import AdminPage from "./pages/AdminPage.jsx";
 import CasesPage from "./pages/CasesPage.jsx";
+import AckPage from "./pages/AckPage.jsx";
 import CrossBorderPage from "./pages/CrossBorderPage.jsx";
 import ChatPage from "./pages/ChatPage.jsx";
 import { Spinner } from "./components/ui.jsx";
@@ -51,7 +52,12 @@ export default function App() {
   const trackRef = new URLSearchParams(window.location.search).get("ref") || "";
 
   let page;
-  if (bootError) {
+  // The acknowledgement page is reached from a WhatsApp message and needs nothing this
+  // app loads at boot: it must open even if the fleet or policy fetch failed, and even
+  // though its route has a token in the path.
+  if (path === "/ack" || path.startsWith("/ack/")) {
+    page = <AckPage />;
+  } else if (bootError) {
     page = (
       <div className="mx-auto max-w-md px-5 py-24 text-center">
         <h1 className="display text-2xl font-semibold text-bone-50">The booking site is unavailable</h1>
