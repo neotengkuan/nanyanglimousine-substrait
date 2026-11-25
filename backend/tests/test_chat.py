@@ -1167,3 +1167,54 @@ def test_the_contact_block_is_sent_with_every_request():
     bodies = [m["content"] for m in msgs if m["role"] == "system"]
     assert any("COMPANY CONTACT" in b for b in bodies)
     assert any("+65 9619 1711" in b for b in bodies)
+
+
+# ------------------------------------------------- current date and time for the model
+
+def test_every_request_carries_the_current_time_in_singapore():
+    """The model has no clock of its own.
+
+    Live failure, 2026-11-25: "I need a car from Changi T3 to Marina Bay Sands tomorrow at
+    9am" was answered with "that pickup time is in the past". Without this block the model
+    is guessing which day it is.
+    """
+    import chat
+    from datetime import datetime
+
+    now = datetime(2026, 11, 25, 10, 30)          # a Wednesday morning
+    msgs = chat.build_request([_user("hi")], question="hi", memory=None, now=now)
+    system = " ".join(m["content"] for m in msgs if m["role"] == "system")
+
+    assert "2026-11-25" in system
+    assert "Wednesday" in system
+    assert "10:30" in system
+    assert "UTC+8" in system and "Singapore" in system
+
+
+def test_tomorrow_and_next_friday_are_resolved_for_the_model():
+    """The anchors are spelled out, so the model does not have to do date arithmetic."""
+    import chat
+    from datetime import datetime
+
+    now = datetime(2026, 11, 25, 10, 30)          # Wednesday
+    block = chat.clock_block(now)
+    assert '"tomorrow" = 2026-11-26' in block
+    assert '"next Friday" = 2026-11-27' in block   # the coming Friday, not this one
+
+
+def test_the_block_follows_the_service_timezone_not_the_container():
+    """The container runs in UTC; bookings are wall-clock at the pickup point."""
+    import chat
+
+    block = chat.clock_block()
+    assert "SGT" in block
+    assert "UTC+8" in block
+
+
+def test_a_request_without_an_explicit_now_still_gets_a_clock():
+    import chat
+
+    msgs = chat.build_request([_user("tomorrow at 9am")], question="tomorrow at 9am",
+                              memory=None)
+    assert any("CURRENT DATE AND TIME" in m["content"]
+               for m in msgs if m["role"] == "system")

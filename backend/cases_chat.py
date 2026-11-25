@@ -46,9 +46,37 @@ def open_key(conversation_id: str | None, message: str) -> str | None:
     return f"chat:{conversation_id}:{digest}"
 
 
+# Intent where a person genuinely needs to see the message, whatever the confidence was.
+# A booking enquiry or a fare question is not one of these: AMBER for those means "the
+# model was unsure how urgent it is", and routing every hesitant fare question to staff
+# would bury the queue in work the chatbot already handles.
+STAFF_INTENTS = ("complaint", "driver_status", "lost_item")
+
+
+def needs_person(result: triage.Triage) -> bool:
+    """Whether this message genuinely needs a person, not merely an unsure model.
+
+    RED always does — that is what RED means. AMBER does only when the intent itself is
+    one a person should handle. Live testing found the failure this prevents: a plain
+    booking enquiry ("I need a car from Changi T3 to Marina Bay Sands tomorrow at 9am"),
+    rated AMBER only because Jev was unsure of the urgency, raised a case and had the
+    reply ask for a booking reference the customer had no reason to have.
+
+    An unavailable triage never does: nothing was judged, so nothing is queued (chat
+    stores nothing in that case — an earlier, deliberate rule).
+    """
+    if not result.available:
+        return False
+    if result.light == "RED":
+        return True
+    if result.light == "AMBER":
+        return str(result.intent or "") in STAFF_INTENTS
+    return False
+
+
 def should_store(result: triage.Triage) -> bool:
     """The one place that decides whether a chat message becomes a case."""
-    return result.available and result.light in ("RED", "AMBER")
+    return needs_person(result)
 
 
 async def store(
@@ -276,13 +304,13 @@ def needs_contact(result: triage.Triage, *, booking_reference: str | None,
                   phone: str | None) -> bool:
     """Whether the reply should ask for a reference or a number.
 
-    Only for a case that actually reached staff (AMBER/RED from a working triage) and
-    that has neither a booking to point at nor a number to call. Asking on a GREEN reply
-    would be noise, and asking when we already have a number is pointless.
+    Only for a case that actually reached staff — the same `needs_person` rule, so the ask
+    can never appear without a case behind it — and that has neither a booking to point at
+    nor a number to call. Asking on a GREEN reply would be noise, and asking when we
+    already have a number is pointless.
     """
     return (
-        result.available
-        and result.light in ("RED", "AMBER")
+        needs_person(result)
         and not (booking_reference or "").strip()
         and not (phone or "").strip()
     )

@@ -21,8 +21,9 @@ import triage  # noqa: E402
 PHONE = "+65 9619 1711"
 
 
-def a_triage(light="RED", available=True):
-    return triage.Triage(light=light, reason="staff now", available=available)
+def a_triage(light="RED", available=True, intent="complaint"):
+    return triage.Triage(light=light, reason="staff now", available=available,
+                         intent=intent)
 
 
 # ------------------------------------------------------------------ the reply
@@ -43,8 +44,36 @@ def test_having_a_number_means_no_need_to_ask():
 
 @pytest.mark.parametrize("light", ["GREEN", "AMBER"])
 def test_amber_asks_too_but_green_does_not(light):
+    """AMBER asks only for a staff intent; GREEN never asks. See the intent tests below."""
     assert cases_chat.needs_contact(a_triage(light), booking_reference=None,
                                     phone=None) is (light == "AMBER")
+
+
+@pytest.mark.parametrize("intent", ["booking", "fare_question", "change_booking", "other"])
+def test_an_amber_booking_or_fare_question_never_asks(intent):
+    """The live bug: a hesitant booking enquiry asked for a reference it could not have."""
+    assert cases_chat.needs_contact(
+        a_triage("AMBER", intent=intent), booking_reference=None, phone=None) is False
+
+
+@pytest.mark.parametrize("intent", ["complaint", "driver_status", "lost_item"])
+def test_an_amber_staff_intent_still_asks(intent):
+    assert cases_chat.needs_contact(
+        a_triage("AMBER", intent=intent), booking_reference=None, phone=None) is True
+
+
+def test_red_asks_whatever_the_intent():
+    assert cases_chat.needs_contact(
+        a_triage("RED", intent="fare_question"), booking_reference=None, phone=None) is True
+
+
+def test_the_ask_and_the_case_use_the_same_rule():
+    """The ask must never appear without a case behind it, or vice versa."""
+    for light in ("RED", "AMBER", "GREEN"):
+        for intent in ("complaint", "driver_status", "lost_item", "booking",
+                       "fare_question", "other", None):
+            t = a_triage(light, intent=intent)
+            assert cases_chat.should_store(t) is cases_chat.needs_person(t)
 
 
 def test_an_unavailable_triage_never_asks():

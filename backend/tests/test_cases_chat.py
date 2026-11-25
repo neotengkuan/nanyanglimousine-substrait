@@ -24,10 +24,10 @@ import jev  # noqa: E402
 import triage  # noqa: E402
 
 
-def answers(intent="booking", urgency=1.0, mood=0.0, send_now=0.02):
+def answers(intent="booking", urgency=1.0, mood=0.0, send_now=0.02, urgency_conf=0.9):
     return {
         "intent": jev.Answer(intent, 0.95, {"complaint": 0.02}),
-        "urgency": jev.Answer(urgency, 0.9),
+        "urgency": jev.Answer(urgency, urgency_conf),
         "mood": jev.Answer(mood, 0.9),
         "send_now": jev.Answer(send_now, None),
     }
@@ -109,11 +109,22 @@ async def test_red_is_stored_with_every_field(monkeypatch, stored):
 
 
 @pytest.mark.asyncio
-async def test_amber_is_stored(monkeypatch, stored):
+async def test_amber_on_a_staff_intent_is_stored(monkeypatch, stored):
     monkeypatch.setenv("TYPESAFE_API_KEY", "k")
-    # A confident "send" with nothing to send is the script's AMBER (its test 6).
+    # A confident "send" with nothing to send: the script's AMBER (its test 6) — but the
+    # intent here is a booking, which is not one staff need to see. Changed 2026-11-25.
     monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(send_now=0.92))
-    assert await cases_chat.record("发送", conversation_id="c-9") == 1
+    assert await cases_chat.record("发送", conversation_id="c-9") is None
+    assert stored == []
+
+
+@pytest.mark.asyncio
+async def test_amber_on_a_driver_status_is_stored(monkeypatch, stored):
+    """AMBER with an intent a person should handle still reaches the queue."""
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(
+        intent="driver_status", urgency=3.0, urgency_conf=0.5))   # AMBER: low confidence
+    assert await cases_chat.record("where is the car?", conversation_id="c-9") == 1
     assert stored[0]["light"] == "AMBER"
 
 
@@ -479,3 +490,62 @@ def test_chat_works_without_a_conversation_id(monkeypatch, model):
     assert r.status_code == 200
     assert written[0]["conversation_id"] is None
     assert written[0]["open_key"] is None, "no conversation id means nothing safe to dedupe on"
+
+# ---------------------------------------- the live bug: a booking enquiry raised a case
+
+@pytest.mark.asyncio
+async def test_an_amber_booking_enquiry_creates_no_case(monkeypatch, stored):
+    """Live, 2026-11-25: "next month"-style booking enquires were reaching the queue.
+
+    AMBER for a booking intent means "the model was unsure how urgent a booking is" — not
+    that a person is needed. The chatbot handles bookings.
+    """
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(
+        intent="booking", urgency=2.6, urgency_conf=0.4))   # AMBER on confidence alone
+    assert await cases_chat.record(
+        "I need a car from Changi T3 to Marina Bay Sands tomorrow at 9am",
+        conversation_id="c-live") is None
+    assert stored == []
+
+
+@pytest.mark.asyncio
+async def test_an_amber_booking_enquiry_does_not_append_the_ask(monkeypatch, stored):
+    """And with no case, the reply must not ask for a booking reference either."""
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(
+        intent="booking", urgency=2.6, urgency_conf=0.4))
+
+    result = triage.decide(jev.ask_jev("k", "x"), False)
+    assert result.light == "AMBER"
+    assert cases_chat.needs_contact(result, booking_reference=None, phone=None) is False
+
+
+@pytest.mark.asyncio
+async def test_a_low_confidence_fare_question_creates_nothing(monkeypatch, stored):
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(
+        intent="fare_question", urgency=2.8, urgency_conf=0.3))
+    assert await cases_chat.record("how much to the airport?", conversation_id="c-f") is None
+    assert stored == []
+
+
+@pytest.mark.asyncio
+async def test_an_amber_staff_intent_still_reaches_staff(monkeypatch, stored):
+    """`complaint` is always RED in the script, so AMBER-with-a-staff-intent means the
+    could-be-a-complaint case: a lost item the model is not sure how to read."""
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+
+    def uncertain(*a, **k):
+        return {
+            "intent": jev.Answer("lost_item", 0.5, {"complaint": 0.3}),
+            "urgency": jev.Answer(1.0, 0.9),
+            "mood": jev.Answer(0.0, 0.9),
+            "send_now": jev.Answer(0.02, None),
+        }
+
+    monkeypatch.setattr(jev, "ask_jev", uncertain)
+    assert await cases_chat.record("I think I left something in the car",
+                                   conversation_id="c-c") == 1
+    assert stored[0]["light"] == "AMBER"
+    assert stored[0]["intent"] == "lost_item"

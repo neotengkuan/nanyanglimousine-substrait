@@ -689,6 +689,35 @@ async def call_model(
     return ModelReply(text=(choice.get("content") or "").strip(), tool_calls=calls)
 
 
+def clock_block(now: datetime | None = None) -> str:
+    """The current date and time in Singapore, for the model to resolve relative dates.
+
+    Without this the model has no idea what "tomorrow at 9am" means: it has no clock, so
+    it either invents a date or — as it did in live testing — decides "9am tomorrow" is in
+    the past. The bookings are wall-clock at the pickup point (UTC+8), so the block states
+    that offset explicitly and gives the weekday too: "next Friday" needs the weekday,
+    and a model counting from a bare date gets it wrong about a third of the time.
+    """
+    moment = now or service_now()
+    tomorrow = moment + timedelta(days=1)
+    # Days until the coming named day; 0 if today is that day, which is still "this" one.
+    days_to_friday = (4 - moment.weekday()) % 7
+    next_friday = (moment + timedelta(days=days_to_friday or 7)).strftime("%Y-%m-%d")
+    return (
+        "CURRENT DATE AND TIME (Asia/Singapore, UTC+8 — the timezone every booking "
+        "uses):\n"
+        f"{moment.strftime('%A %d %B %Y, %H:%M')} SGT\n"
+        "Resolve every relative date the customer gives against this, and write the "
+        "resolved date into create_booking's pickup_at:\n"
+        f"- \"today\" = {moment.strftime('%Y-%m-%d')}\n"
+        f"- \"tomorrow\" = {tomorrow.strftime('%Y-%m-%d (%A)')}\n"
+        f"- \"next Friday\" = {next_friday}, and likewise for any other weekday\n"
+        "Never treat a future pickup as being in the past, and never pass a date in the "
+        "past to create_booking. If the customer does not say a date, ask rather than "
+        "guessing."
+    )
+
+
 def contact_block() -> str:
     """The company's real contact details, for the model to quote.
 
@@ -717,6 +746,7 @@ def build_request(
     question: str,
     memory: dict[str, Any] | None,
     phone: str | None = None,
+    now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Assemble the full message list sent upstream.
 
@@ -725,6 +755,7 @@ def build_request(
     """
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": clock_block(now)},
         {"role": "system", "content": contact_block()},
     ]
 
