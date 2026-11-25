@@ -18,6 +18,7 @@ const NEXT_ACTION = {
 function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
   const [busy, setBusy] = useState(false);
   const [driver, setDriver] = useState(booking.driver_name || "");
+  const [driverPhone, setDriverPhone] = useState(booking.driver_phone || "");
   const [err, setErr] = useState("");
 
   const patch = async (payload) => {
@@ -125,7 +126,7 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
           </button>
         )}
 
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <input
             aria-label={`Driver for ${booking.reference}`}
             placeholder="Assign driver…"
@@ -133,10 +134,22 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
             value={driver}
             onChange={(e) => setDriver(e.target.value)}
           />
+          <input
+            aria-label={`Driver phone for ${booking.reference}`}
+            placeholder="+65 phone"
+            inputMode="tel"
+            className="field !w-32 !px-2.5 !py-1.5 !text-xs"
+            value={driverPhone}
+            onChange={(e) => setDriverPhone(e.target.value)}
+          />
           <button
             type="button"
-            onClick={() => patch({ driver_name: driver })}
-            disabled={busy || driver === (booking.driver_name || "")}
+            onClick={() => patch({ driver_name: driver, driver_phone: driverPhone })}
+            disabled={
+              busy ||
+              (driver === (booking.driver_name || "") &&
+                driverPhone === (booking.driver_phone || ""))
+            }
             className="btn-ghost !px-3 !py-1.5 !text-xs"
           >
             Save

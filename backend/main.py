@@ -38,6 +38,7 @@ import checks
 import db
 import knowledge
 import pricing
+import whatsapp
 
 
 @asynccontextmanager
@@ -216,6 +217,9 @@ class Booking(BaseModel):
     quoted_total_cents: int
     currency: str
     driver_name: str | None
+    # Staff-only: never on PublicBooking, because a reference is the only credential a
+    # customer has there. Added in V7 for the WhatsApp button.
+    driver_phone: str | None
     admin_notes: str | None
     created_at: str
 
@@ -269,6 +273,7 @@ class BookingList(BaseModel):
 class StatusUpdate(BaseModel):
     status: str | None = None
     driver_name: str | None = Field(default=None, max_length=120)
+    driver_phone: str | None = Field(default=None, max_length=40)
     admin_notes: str | None = Field(default=None, max_length=2000)
 
 
@@ -383,6 +388,13 @@ class AckLinks(BaseModel):
     driver: str | None
     passenger: str | None
     base_url: str
+
+
+class WhatsAppLink(BaseModel):
+    """One prepared link, or why there isn't one."""
+
+    link: str | None
+    problem: str | None
 
 
 class Me(BaseModel):
@@ -586,6 +598,7 @@ def _row_to_booking(row: dict) -> Booking:
         quoted_total_cents=row["quoted_total_cents"],
         currency=row["currency"],
         driver_name=row["driver_name"],
+        driver_phone=row.get("driver_phone") if hasattr(row, "get") else row["driver_phone"],
         admin_notes=row["admin_notes"],
         created_at=_iso(row["created_at"]),
     )
@@ -770,7 +783,10 @@ async def get_booking(reference: str):
     # customer contact details. Staff see those on the passcode-gated dispatch board.
     return PublicBooking(
         **booking.model_dump(
-            exclude={"customer_name", "customer_email", "customer_phone", "admin_notes"}
+            exclude={
+                "customer_name", "customer_email", "customer_phone",
+                "admin_notes", "driver_phone",
+            }
         )
     )
 
@@ -1242,6 +1258,54 @@ async def admin_run_check():
     return result
 
 
+@app.get(
+    "/api/admin/cases/{case_id}/whatsapp",
+    response_model=WhatsAppLink,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_case_whatsapp(case_id: int, request: Request):
+    """A prepared wa.me link for the driver on this case's booking.
+
+    Nothing is sent: the link opens WhatsApp with the message typed in, and staff press
+    Send. When the booking has no driver phone there is a `problem` instead of a URL, so
+    the button can say what is missing rather than being mysteriously disabled.
+    """
+    _require_db()
+    case = await cases.get_case(case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="Case not found.")
+    if not case["booking_reference"]:
+        raise HTTPException(status_code=404, detail="This case has no booking.")
+    booking = await db.fetch_one(
+        "SELECT id, reference, pickup_at, pickup_location, driver_phone "
+        "FROM bookings WHERE reference = %s",
+        (case["booking_reference"],),
+    )
+    if booking is None:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+
+    problem = None
+    if not (booking.get("driver_phone") or "").strip():
+        problem = "no driver phone on the booking"
+    tokens = await acks.ensure_tokens(int(booking["id"]))
+    driver_token = tokens.get("driver")
+    if driver_token is None:
+        problem = problem or "the driver's acknowledgement link could not be created"
+
+    link = None
+    if problem is None:
+        link = whatsapp.url(
+            phone=booking["driver_phone"],
+            reference=booking["reference"],
+            pickup_at=booking["pickup_at"],
+            pickup_location=booking["pickup_location"],
+            ack_url=f"{_base_url(request)}/ack/{driver_token}",
+        )
+        if link is None:
+            problem = "the driver's phone number is not usable for WhatsApp"
+    return WhatsAppLink(link=link, problem=problem)
+
+
 @app.patch(
     "/api/admin/cases/{case_id}",
     response_model=CaseOut,
@@ -1402,6 +1466,9 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate):
     if body.driver_name is not None:
         sets.append("driver_name = %s")
         args.append(body.driver_name.strip() or None)
+    if body.driver_phone is not None:
+        sets.append("driver_phone = %s")
+        args.append(body.driver_phone.strip() or None)
     if body.admin_notes is not None:
         sets.append("admin_notes = %s")
         args.append(body.admin_notes.strip() or None)

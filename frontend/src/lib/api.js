@@ -88,6 +88,8 @@ export const api = {
   adminAckLinks: (passcode, bookingId) =>
     request(`/admin/cases/booking/${bookingId}/links`, { passcode }),
   adminRunCheck: (passcode) => request("/admin/cases/check", { method: "POST", passcode }),
+  adminCaseWhatsApp: (passcode, caseId) =>
+    request(`/admin/cases/${caseId}/whatsapp`, { passcode }),
 
   // Public acknowledgement page — the token is the credential.
   ackGet: (token) => request(`/ack/${encodeURIComponent(token)}`),

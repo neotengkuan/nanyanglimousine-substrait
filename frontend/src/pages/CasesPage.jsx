@@ -52,6 +52,60 @@ function StatusSelect({ value, onChange, disabled }) {
   );
 }
 
+// Opens WhatsApp with the message already typed; staff press Send. Nothing is sent by
+// this app. The link is prepared by the server (reference, pickup, place, driver's ack
+// link), so the browser only opens it.
+function WhatsAppButton({ item, passcode, onAuthError }) {
+  const [state, setState] = useState("idle"); // idle | loading | ready | unavailable
+  const [link, setLink] = useState(null);
+  const [problem, setProblem] = useState("");
+
+  const load = async () => {
+    if (state === "loading" || state === "ready") return;
+    setState("loading");
+    try {
+      const result = await api.adminCaseWhatsApp(passcode, item.id);
+      setLink(result.link);
+      setProblem(result.problem || "");
+      setState(result.link ? "ready" : "unavailable");
+    } catch (e) {
+      if (e.status === 401) onAuthError();
+      setProblem(e.message);
+      setState("unavailable");
+    }
+  };
+
+  if (state === "ready" && link) {
+    return (
+      <a
+        href={link}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="btn-ghost !px-3 !py-1.5 !text-xs !border-emerald-500/40 !bg-emerald-500/10 !text-emerald-200"
+      >
+        WhatsApp driver
+      </a>
+    );
+  }
+
+  return (
+    <span className="inline-flex flex-col">
+      <button
+        type="button"
+        onClick={load}
+        disabled={state === "loading"}
+        className="btn-ghost !px-3 !py-1.5 !text-xs"
+        title={problem || "Prepare a WhatsApp message for the driver"}
+      >
+        {state === "loading" ? <Spinner className="h-3 w-3" /> : "WhatsApp driver"}
+      </button>
+      {state === "unavailable" && problem && (
+        <span className="mt-1 text-[11px] text-bone-500">{problem}</span>
+      )}
+    </span>
+  );
+}
+
 function CaseRow({ item, passcode, onChanged, onAuthError }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -106,6 +160,9 @@ function CaseRow({ item, passcode, onChanged, onAuthError }) {
 
       <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-ink-700/60 pt-3">
         <StatusSelect value={item.status} onChange={change} disabled={busy} />
+        {item.booking_reference && (
+          <WhatsAppButton item={item} passcode={passcode} onAuthError={onAuthError} />
+        )}
         {item.status === "resolved" && item.resolved_at && (
           <span className="text-xs text-bone-500">resolved {whenLabel(item.resolved_at)}</span>
         )}

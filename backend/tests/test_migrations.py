@@ -93,7 +93,18 @@ def test_v6_arrival_time_is_its_own_nullable_column():
     assert "DEFAULT" not in line, "arrival must be explicitly recorded, never defaulted"
 
 
-@pytest.mark.parametrize("name", ["V5__cases.sql", "V6__booking_acknowledgements.sql"])
+# ----------------------------------------------------------------- V7 driver phone
+
+def test_v7_adds_a_nullable_driver_phone_in_one_statement():
+    (stmt,) = migration("V7__driver_phone.sql")
+    assert stmt.upper().startswith("ALTER TABLE BOOKINGS ADD COLUMN DRIVER_PHONE")
+    assert "VARCHAR(40)" in stmt and "NULL" in stmt
+    assert "," not in stmt, "OceanBase rejects a multi-clause ALTER"
+
+
+@pytest.mark.parametrize("name", [
+    "V5__cases.sql", "V6__booking_acknowledgements.sql", "V7__driver_phone.sql",
+])
 def test_new_migration_has_a_human_comment(name):
     """The existing migrations explain why, not what; keep that up."""
     text = (MIGRATIONS / name).read_text(encoding="utf-8")

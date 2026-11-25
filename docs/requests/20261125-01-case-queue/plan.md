@@ -243,14 +243,14 @@ Conventions used throughout:
 
 ## 5. WhatsApp driver button
 
-- [ ] **5.1 Migration `V7__driver_phone.sql`.** `ALTER TABLE bookings ADD COLUMN
+- [x] **5.1 Migration `V7__driver_phone.sql`.** `ALTER TABLE bookings ADD COLUMN
   driver_phone VARCHAR(40) NULL;` Extend `Booking`, `_row_to_booking`, `StatusUpdate` and
   `PATCH /api/admin/bookings/{id}` to accept `driver_phone` (stored as given, trimmed);
   dispatch board gets a phone input beside the driver name.
   Test: patch sets and clears it; it appears in `GET /api/admin/bookings`; it does **not**
   appear in `PublicBooking` / `GET /api/bookings/{reference}` (the reference is the only
   credential there).
-- [ ] **5.2 `cases.whatsapp_url(booking, driver_token, base_url)` (pure).** Builds
+- [x] **5.2 `cases.whatsapp_url(booking, driver_token, base_url)` (pure).** Builds
   `https://wa.me/<digits>?text=<urlencoded>` where digits strip `+`/spaces and any
   non-digit (a Singapore number prefixed `65`), and the text is:
   `Nanyang Limousine — booking {ref}` / `Pickup {YYYY-MM-DD HH:MM}` (UTC+8 wall clock) /
@@ -262,7 +262,7 @@ Conventions used throughout:
   (`urlencode`/`quote`, so `+65 6123 4567` → `wa.me/6561234567` and the text round-trips
   through `parse_qs` unchanged); a missing `driver_phone` returns `None`; an empty base
   URL is never emitted as a broken `/ack/` link.
-- [ ] **5.3 Endpoint `GET /api/admin/cases/{id}/whatsapp`.** Returns `{url: str|null,
+- [x] **5.3 Endpoint `GET /api/admin/cases/{id}/whatsapp`.** Returns `{url: str|null,
   problem: str|null}`; 404 if the case has no booking. Never sends anything.
   Test: case with a booking + driver phone → a `wa.me` URL containing the reference, the
   pickup time and the driver token; booking without a phone → `{url: null, problem:
@@ -270,7 +270,7 @@ Conventions used throughout:
   that monkeypatches `httpx.AsyncClient.send` to raise and asserts the endpoint still
   returns 200 with a URL — proving nothing is sent. No test asserts "no await"; the
   passing request proves the handler is a pure builder.
-- [ ] **5.4 Frontend.** Button "WhatsApp driver" on each case with a booking; enabled only
+- [x] **5.4 Frontend.** Button "WhatsApp driver" on each case with a booking; enabled only
   with a URL, disabled with the `problem` as a tooltip/label; opens in a new tab with
   `rel="noopener noreferrer"`; a "Copy passenger link" control beside it (the passenger
   link has no channel to be sent through, N12/out-of-scope).
