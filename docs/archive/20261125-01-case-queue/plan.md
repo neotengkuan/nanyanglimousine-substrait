@@ -1,8 +1,12 @@
 # Plan — 20261125-01 case queue
 
 Small steps, each with its own test, in the order the request set. Every step leaves the
-app deployable: run `cd backend && ../.venv/bin/python -m pytest -q` (182 tests at step 4)
-after each one, plus `cd frontend && npm run build`.
+app deployable: run `cd backend && ../.venv/bin/python -m pytest -q` after each one, plus
+`cd frontend && npm run build` and `npm test`.
+
+**Outcome: all steps 1–8 complete and deployed to dev (2026-11-25).** Final suite: 238
+backend tests, 9 frontend unit tests, plus scripted browser passes. Two defects were found
+only by running the deployed app, not by tests, and are recorded in `plan-audit.md` §9.
 
 Conventions used throughout:
 - Migrations are Flyway files `backend/resources/db/migration/V5…V8`, OceanBase/MySQL
@@ -324,10 +328,10 @@ Conventions used throughout:
 - [x] **8.1 Docs.** README section for the case queue (origins, lights, check cadence and
   its limits, ack links, the three env vars); mention in `CLAUDE.md` only if a contract
   fact changed (the `scripts/` copy into the image is one).
-- [ ] **8.2 Full suite + build + deploy check.** `pytest` (old 49 + new), `npm run
+- [x] **8.2 Full suite + build + deploy check.** `pytest` (old 49 + new), `npm run
   build`, `python3 scripts/limo_jev.py` still runs from the CLI, then `/substrait:deploy`
   and a manual pass on `/admin/cases`, `/ack/<token>` against the live dev app.
-- [ ] **8.3 Archive.** Move this folder to `docs/archive/20261125-01-case-queue/` and
+- [x] **8.3 Archive.** Move this folder to `docs/archive/20261125-01-case-queue/` and
   record the final state in `plan-audit.md`'s outcome note.
 
 ---

@@ -256,3 +256,55 @@ one-line change if the user disagrees once they see it.
 - Storing GREEN cases "for completeness" — DL8 is explicit, and the table is meant to be
   a work queue, not a log.
 - Any copy of the thresholds in `backend/` — the guard test is there to keep N2 true.
+## 9. Post-build outcome (2026-11-25)
+
+Everything in §1 shipped and is live on dev. This section records what the build actually
+cost and what only the deployed app revealed, because those are the parts a plan review
+cannot tell you.
+
+### Defects found after "all green" — and why the tests missed them
+
+1. **Acknowledgement links came back `http://`.** TLS terminates at the ingress, so
+   `request.base_url` is plain HTTP. Every link the app handed out for an HTTPS site would
+   be blocked as mixed content. The unit tests stubbed `resolve` and asserted the token,
+   never the origin. Fixed by deriving the scheme from `X-Forwarded-Proto` (default
+   https), with six new tests; found by calling the real endpoint once.
+2. **Acknowledging with feedback returned 500** after both the acknowledgement and the
+   case had been saved. The light was written to `feedback_light` as the literal
+   `"triaged"`; the column is `VARCHAR(5)`, so MySQL raised 1406. The existing fake
+   accepted any string. Two new tests assert the stored value is a real light and that a
+   failing bookkeeping write still returns 200 — both checked against the old code to
+   confirm they fail there.
+
+### Defects found while building, before any deploy
+
+3. **The Jev call blocked the event loop.** `limo_jev.py` uses `urllib`; an `async`
+   background task therefore held the loop, and a 5 s Jev made every other request wait.
+   Caught by measuring against a real uvicorn (`tests/test_chat_latency.py` fails at 6.0 s
+   without the offload). Same trap applied to `smtplib` in the notifier, offloaded too.
+4. **A new case was prepended above a RED one.** Caught by looking at the rendered page;
+   ordering is the server's, so the page reloads after a save.
+
+### What did not ship as planned
+
+- **No scheduler, as expected (§3 W1).** The check runs on queue open, every 5 minutes
+  while the page is open, and on the button. The README and the page state this; neither
+  calls it a cron. A real cadence needs an external trigger or a worker.
+- **Chat triage was never exercised against live Jev.** `TYPESAFE_API_KEY` is unset in
+  dev (as `.env.example` declares it), and the user's instruction is that no key is ever
+  requested from a person. On live that means chat stores nothing — verified — and ack
+  feedback / manual cases store the AMBER fallback — verified. The triage rules
+  themselves are the script's own code, tested against canned answers, and the script's
+  live behaviour is recorded in `results/jev_triage_2026-11-24.txt`. Deliberately not
+  claimed as proven end to end.
+- **The owner email was not sent to a real inbox** for the same reason (`OWNER_EMAIL`,
+  `GMAIL_APP_PASSWORD` unset). The skipped path is what live shows.
+
+### Verified against the deployed app
+
+Migrations V5–V8 applied; the case table, status changes, 422/404 paths, the check with
+real bookings (one case at T-20, dedupe on a second run, none for a cancelled or completed
+booking), the acknowledgement write and replay, the arrival 409 before T-30, the WhatsApp
+link with the driver's own ack URL, and the acknowledgement page in its acknowledged and
+not-yet-acknowledged states — all against the dev database, screenshots kept in the
+session.
