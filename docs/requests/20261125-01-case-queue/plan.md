@@ -1,7 +1,7 @@
 # Plan — 20261125-01 case queue
 
 Small steps, each with its own test, in the order the request set. Every step leaves the
-app deployable: run `cd backend && ../.venv/bin/python -m pytest -q` (49 tests today)
+app deployable: run `cd backend && ../.venv/bin/python -m pytest -q` (182 tests at step 4)
 after each one, plus `cd frontend && npm run build`.
 
 Conventions used throughout:
@@ -20,7 +20,7 @@ Conventions used throughout:
 
 ## 1. Case table and queue page
 
-- [ ] **1.1 Migration `V5__cases.sql`.**
+- [x] **1.1 Migration `V5__cases.sql`.**
   `cases` table: `id`, `origin VARCHAR(16)`, `contact VARCHAR(254)`, `message TEXT`,
   `booking_reference VARCHAR(12) NULL`, `conversation_id VARCHAR(64) NULL`,
   `intent VARCHAR(32) NULL`, `urgency DECIMAL(2,1) NULL`, `mood DECIMAL(2,1) NULL`,
@@ -33,7 +33,7 @@ Conventions used throughout:
   Test: a Python test asserts the file parses as a list of single-clause statements,
   declares no `FOREIGN KEY`/`REFERENCES`/multi-clause `ALTER`, and contains every column
   named in DL1.
-- [ ] **1.2 `backend/cases.py` — data layer only.** `LIGHTS`, `ORIGINS`, `STATUSES`
+- [x] **1.2 `backend/cases.py` — data layer only.** `LIGHTS`, `ORIGINS`, `STATUSES`
   constants; `create_case(...)` (returns the new id, or `None` when `open_key` collided),
   `list_cases(status_filter)`, `get_case(id)`, `set_status(id, status)` (sets
   `resolved_at` on resolve, clears *that* column when moved back; **`open_key` is never
@@ -45,14 +45,14 @@ Conventions used throughout:
   ordering and `created_at DESC`; assert `set_status('resolved')` sets `resolved_at` and
   `in_progress` clears it while leaving `open_key` untouched; assert `prune_resolved` emits
   `status = 'resolved' AND resolved_at < %s` with a UTC+8 cutoff exactly 90 days back.
-- [ ] **1.3 Endpoints.** `GET /api/admin/cases?status=` → `{cases: [...], last_check: null}`
+- [x] **1.3 Endpoints.** `GET /api/admin/cases?status=` → `{cases: [...], last_check: null}`
   and `PATCH /api/admin/cases/{id}` `{status}` → the updated case, both
   `dependencies=[Depends(require_admin)]` and `_require_db()`. Reject unknown status with
   422, unknown id with 404 (read-back, not affected rows — same reason as the booking
   patch).
   Test: 401 without the passcode, 503 when `ADMIN_PASSCODE` is unset, 422 on a bad status,
   404 on a missing id, 200 with a case whose `status` changed.
-- [ ] **1.4 Frontend `/admin/cases`.** New page `frontend/src/pages/CasesPage.jsx`;
+- [x] **1.4 Frontend `/admin/cases`.** New page `frontend/src/pages/CasesPage.jsx`;
   route in `App.jsx`; nav entry "Cases" beside "Dispatch". Reuse `PasscodeGate` (extract
   it from `AdminPage.jsx` into `components/PasscodeGate.jsx`, both pages import it) and
   the `nl_admin_passcode` key so unlocking one unlocks the other. Tabs
@@ -63,11 +63,11 @@ Conventions used throughout:
   `node --test`) covers the pure `lightMeta()`/`sortKey()` helpers; a scripted browser
   check against the local preview (stub DB) confirms the page renders stubbed cases RED
   → AMBER → GREEN and that status buttons PATCH.
-- [ ] **1.5 No regressions.** Full backend suite green; `/admin` still loads.
+- [x] **1.5 No regressions.** Full backend suite green; `/admin` still loads.
 
 ## 2. Chat triage (shared rules, background, only AMBER/RED stored)
 
-- [ ] **2.1 Ship the script with the backend.** `cicd/Dockerfile.backend`: add
+- [x] **2.1 Ship the script with the backend.** `cicd/Dockerfile.backend`: add
   `COPY scripts/limo_jev.py ./` beside the JSON copies. In `backend/`, import it via a
   small `backend/jev.py` shim that inserts the repo's `scripts/` dir on `sys.path`
   (`Path(__file__).parent.parent / "scripts"`, falling back to `.` for the image where
@@ -75,7 +75,7 @@ Conventions used throughout:
   Test: import `jev` with only `backend/` on the path and assert
   `jev.classify is limo_jev.classify` and that `RED_URGENCY == 3.5` comes from the script
   module, not a local copy.
-- [ ] **2.2 `backend/triage.py` — one adapter, no rules.** `triage(text, *, previous=None,
+- [x] **2.2 `backend/triage.py` — one adapter, no rules.** `triage(text, *, previous=None,
   draft=False, timeout=20)` → `Triage(light, reason, intent, urgency, mood, send_now)`
   with `Triage.available: bool` alongside. Calls `jev.ask_jev` + `jev.classify`; on a
   missing key or `jev.JevError` returns
@@ -94,12 +94,12 @@ Conventions used throughout:
   `available=True`; a guard test greps `backend/**.py` and fails if
   `3.5`, `1.5`, `0.70`, `0.80`, `0.30` appear as triage thresholds; a test that the
   `timeout` reaches `_post` (monkeypatched) unchanged.
-- [ ] **2.3 Conversation id.** `ChatIn.conversation_id: str | None` (max 64);
+- [x] **2.3 Conversation id.** `ChatIn.conversation_id: str | None` (max 64);
   `frontend/src/pages/ChatPage.jsx` generates `crypto.randomUUID()` per session and sends
   it; "Start over" makes a new one.
   Test: the endpoint accepts a request with and without the id; the returned `ChatOut` is
   byte-identical in shape either way.
-- [ ] **2.4 Background triage on `/api/chat`.** After building `ChatOut` (and after
+- [x] **2.4 Background triage on `/api/chat`.** After building `ChatOut` (and after
   `booking_out` is known), schedule `triage_and_record(...)` with FastAPI
   `BackgroundTasks`. The no-key case is decided **before** scheduling, so an unset key
   costs no round trip. It writes a case only when triage was **available** *and* the
@@ -118,7 +118,7 @@ Conventions used throughout:
   `cases.create_case` level, since `TestClient` runs background tasks synchronously);
   (f) a booking created in the turn is linked by reference and triaged as if a draft
   existed (N4).
-- [ ] **2.5 Latency guard.** The reply must not wait on Jev, and this cannot be proved
+- [x] **2.5 Latency guard.** The reply must not wait on Jev, and this cannot be proved
   through `TestClient` (it runs background tasks inline). Proof is structural plus a
   runtime check: a source/AST test asserts the handler schedules `triage_and_record`
   **only** via `background.add_task` and never `await`s it or any `jev`/`triage` symbol;
@@ -128,7 +128,7 @@ Conventions used throughout:
 
 ## 3. Acknowledgement links and page
 
-- [ ] **3.1 Migration `V6__booking_acknowledgements.sql`.**
+- [x] **3.1 Migration `V6__booking_acknowledgements.sql`.**
   `booking_acknowledgements`: `id`, `booking_id BIGINT NOT NULL`, `role VARCHAR(12)`
   (`driver`/`passenger`), `token CHAR(43) NOT NULL` (base64url of 32 random bytes),
   `created_at`, `acknowledged_at DATETIME NULL`, `arrived_at DATETIME NULL`,
@@ -136,7 +136,7 @@ Conventions used throughout:
   on `(booking_id, role)`. `arrived_at` is only ever set on the `driver` row (N14).
   Test: same single-clause/column test as 1.1; token length is 43 chars and decodes to 32
   bytes; the column list includes `arrived_at`.
-- [ ] **3.2 Token provisioning.** `cases.ensure_ack_tokens(booking_id)` inserts up to two
+- [x] **3.2 Token provisioning.** `cases.ensure_ack_tokens(booking_id)` inserts up to two
   rows with `secrets.token_urlsafe(32)` and `ON DUPLICATE KEY UPDATE id=id` (idempotent).
   Called lazily wherever a booking's links are needed — the case list when it has a
   booking, `/api/admin/cases/{id}/links`, and the check when it builds a WhatsApp
@@ -147,7 +147,7 @@ Conventions used throughout:
   and SQL are byte-identical — a diff-level assertion in the plan audit, not a runtime
   test); a failure inside `ensure_ack_tokens` degrades to "links unavailable" on the case
   row instead of failing the page.
-- [ ] **3.3 Public read `GET /api/ack/{token}`.** Resolves token → booking; returns
+- [x] **3.3 Public read `GET /api/ack/{token}`.** Resolves token → booking; returns
   reference, service, vehicle, pickup time, pickup and drop-off place, passengers,
   flight, and `role`, `acknowledged_at`, `arrived_at`, and `can_arrive` (true only for
   the driver row and only from pickup − 30 min). **Excludes** customer name, email,
@@ -158,7 +158,7 @@ Conventions used throughout:
   and too-short tokens both 404 without leaking which; `can_arrive` is false for a
   passenger token, false for a driver 31 minutes before pickup, true at T−30 min and
   true at T−1 min.
-- [ ] **3.4 Public write `POST /api/ack/{token}`.** Body
+- [x] **3.4 Public write `POST /api/ack/{token}`.** Body
   `{feedback?: str, action: "acknowledge" | "arrive" = "acknowledge"}`.
   For `acknowledge`: records `acknowledged_at = now` **first** (single statement,
   `WHERE acknowledged_at IS NULL` so a replay cannot move the time), then, if feedback
@@ -178,7 +178,7 @@ Conventions used throughout:
   and `arrived_at` stays empty; `arrive` at T−29 min → sets it; `arrive` from the
   passenger token → 409; a second `arrive` keeps the first timestamp; acknowledging and
   arriving are independent (acknowledge does not set `arrived_at` and vice versa).
-- [ ] **3.5 Frontend `/ack`.** `frontend/src/pages/AckPage.jsx` + route; reads the token
+- [x] **3.5 Frontend `/ack`.** `frontend/src/pages/AckPage.jsx` + route; reads the token
   from the path (`/ack/<token>`), shows the single booking, role-specific heading
   ("Driver acknowledgement" / "Passenger acknowledgement"), a big "I acknowledge" button
   and an optional feedback textarea. On the driver's page, when `can_arrive` is true, a
@@ -189,7 +189,7 @@ Conventions used throughout:
   Test: `npm run build`; scripted browser check of the states: passenger form, driver
   form before T−30 (no arrive button + the "opens at" line), driver form inside T−30
   (both buttons), done, and expired, against the stubbed preview.
-- [ ] **3.6 Every booking can be reached, case or not.** `GET
+- [x] **3.6 Every booking can be reached, case or not.** `GET
   /api/admin/cases/booking/{booking_id}/links` (passcode-gated) resolves/creates the two
   tokens and returns `{driver: url, passenger: url, base_url}`; the dispatch board's
   `BookingRow` gains an "Ack links" disclosure showing both URLs with Copy buttons and
@@ -202,7 +202,7 @@ Conventions used throughout:
 
 ## 4. Acknowledgement check
 
-- [ ] **4.1 `cases.check_acknowledgements(now)`.** One SQL query selecting non-cancelled,
+- [x] **4.1 `cases.check_acknowledgements(now)`.** One SQL query selecting non-cancelled,
   non-completed bookings with `pickup_at` in `[now, now + 60min)` — i.e. only trips still
   ahead — carrying the selected acknowledgement flags, evaluated in Python by two pure
   rules:
@@ -226,7 +226,7 @@ Conventions used throughout:
   fetches candidates (call-counted `fetch_all`) plus at most one insert per case — no
   per-booking fetch, so a busy day does not turn into hundreds of round trips on page
   open.
-- [ ] **4.2 Trigger endpoints.** `POST /api/admin/cases/check` (the button) runs
+- [x] **4.2 Trigger endpoints.** `POST /api/admin/cases/check` (the button) runs
   `check_acknowledgements` + `prune_resolved` and returns `{created, pruned, ran_at}`.
   `GET /api/admin/cases` runs the same function at most once per 60 s (module-level
   timestamp, per-process) and returns `last_check`. The UI calls `POST …/check` **every
@@ -236,7 +236,7 @@ Conventions used throughout:
   check that raises still returns 200 with the case list and `last_check` unchanged; the
   page's interval is registered once on mount and cleared on unmount (asserted in the
   scripted browser check by counting `/check` requests over a shortened interval).
-- [ ] **4.3 Frontend.** "Run check now" button and a "Last check: … ago / Retention: N
+- [x] **4.3 Frontend.** "Run check now" button and a "Last check: … ago / Retention: N
   deleted" line on `/admin/cases`; refresh the list after the button.
   Test: build; scripted browser check that the button fires the POST and the line
   updates.

@@ -43,6 +43,10 @@ MANUAL_ORIGINS = ("whatsapp", "email", "phone")
 # tab) until retention removes them, but they must not bury the live queue.
 OPEN_STATUSES = ("new", "in_progress")
 
+# Resolved cases are removed by this after they have been resolved (not after creation:
+# a case that sat open for a week should still get its full 90 days of history).
+RETENTION_DAYS = 90
+
 # RED first, then AMBER, then GREEN; newest first within a light; id breaks ties so the
 # order is total and stable across two cases created in the same second.
 _ORDER = """
@@ -187,7 +191,7 @@ async def set_status(case_id: int, status: str) -> dict | None:
     return await get_case(case_id)
 
 
-async def prune_resolved(days: int = 90) -> int:
+async def prune_resolved(days: int = RETENTION_DAYS) -> int:
     """Delete cases resolved more than `days` ago. Returns how many were removed."""
     cutoff = chat.service_now() - timedelta(days=days)
     return await db.execute(

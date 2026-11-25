@@ -12,6 +12,8 @@ import {
   jevNumbers,
 } from "../lib/cases.js";
 
+const CHECK_INTERVAL_MS = 5 * 60 * 1000;
+
 const TABS = [
   { key: "open", label: "Open" },
   { key: "all", label: "All" },
@@ -122,6 +124,8 @@ export default function CasesPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [checkNote, setCheckNote] = useState("");
 
   const load = useCallback(
     async (code, which) => {
@@ -159,6 +163,17 @@ export default function CasesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
+  // Substrait has no scheduler, so this is the closest honest stand-in: while the page is
+  // open, run the check every 5 minutes. Closed tab, no check — the caveat is on the page.
+  useEffect(() => {
+    if (!verified || !passcode) return undefined;
+    const id = setInterval(() => {
+      api.adminRunCheck(passcode).then(() => load(passcode, tab)).catch(onAuthError);
+    }, CHECK_INTERVAL_MS);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verified, passcode, tab]);
+
   const onAuthError = () => {
     localStorage.removeItem(PASSCODE_KEY);
     setVerified(false);
@@ -167,6 +182,29 @@ export default function CasesPage() {
 
   const onChanged = (updated) => {
     setData((d) => (d ? { ...d, cases: d.cases.map((c) => (c.id === updated.id ? updated : c)) } : d));
+  };
+
+  const runCheck = async () => {
+    setChecking(true);
+    setCheckNote("");
+    setError("");
+    try {
+      const r = await api.adminRunCheck(passcode);
+      setCheckNote(
+        `${r.created === 0 ? "No new cases" : `${r.created} new case${r.created === 1 ? "" : "s"}`}` +
+          (r.pruned ? ` · ${r.pruned} old resolved case${r.pruned === 1 ? "" : "s"} removed` : "")
+      );
+      await load(passcode, tab);
+      // We just ran it, so say so — after the reload, which carries the server's own
+      // idea of the last run (a client clock is not the authority, but ours is at least
+      // the run we caused).
+      setData((d) => (d ? { ...d, last_check: r.ran_at } : d));
+    } catch (e) {
+      if (e.status === 401) onAuthError();
+      else setError(e.message);
+    } finally {
+      setChecking(false);
+    }
   };
 
   if (booting) {
@@ -212,10 +250,22 @@ export default function CasesPage() {
             )}
           </p>
         </div>
-        <button type="button" onClick={() => load(passcode, tab)} disabled={loading} className="btn-ghost !py-2">
-          {loading ? <Spinner className="h-4 w-4" /> : <RefreshIcon className="h-4 w-4" />}
-          Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={runCheck}
+            disabled={checking}
+            className="btn-ghost !py-2"
+            title="Run the acknowledgement check and the 90-day retention now"
+          >
+            {checking ? <Spinner className="h-4 w-4" /> : <RefreshIcon className="h-4 w-4" />}
+            Run check now
+          </button>
+          <button type="button" onClick={() => load(passcode, tab)} disabled={loading} className="btn-ghost !py-2">
+            {loading ? <Spinner className="h-4 w-4" /> : <RefreshIcon className="h-4 w-4" />}
+            Refresh
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -268,10 +318,13 @@ export default function CasesPage() {
         </div>
       )}
 
+      {checkNote && <p className="mt-6 text-xs text-emerald-300">{checkNote}</p>}
       <p className="mt-6 text-xs text-bone-500">
         {data?.last_check
           ? `Acknowledgement check last ran ${whenLabel(data.last_check)}.`
-          : "Acknowledgement check has not run in this session."}
+          : "Acknowledgement check has not run in this session."}{" "}
+        It also runs every 5 minutes while this page is open, and when you press Run check
+        now. Nothing runs while the page is closed.
       </p>
     </div>
   );

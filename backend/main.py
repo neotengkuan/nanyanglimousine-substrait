@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -33,6 +34,7 @@ import cases
 import cases_ack
 import cases_chat
 import chat
+import checks
 import db
 import knowledge
 import pricing
@@ -339,6 +341,12 @@ class CaseList(BaseModel):
 
 class CaseStatusUpdate(BaseModel):
     status: str
+
+
+class CheckResult(BaseModel):
+    created: int
+    pruned: int
+    ran_at: str
 
 
 class AckView(BaseModel):
@@ -1171,10 +1179,40 @@ async def chat_turn(body: ChatIn, background: BackgroundTasks):
 # advisory — the queue is always served, whether or not a check has run here yet.
 _last_check_at: datetime | None = None
 
+log = logging.getLogger(__name__)
+
+
+async def _run_checks() -> CheckResult:
+    """The acknowledgement check plus the 90-day case retention, in one pass.
+
+    Both are "housekeeping that needs a clock", and both otherwise wait for someone to
+    open the page — so they run together and the page can report one honest timestamp.
+    """
+    result = await checks.run()
+    pruned = await cases.prune_resolved(cases.RETENTION_DAYS)
+    return CheckResult(
+        created=result["created"],
+        pruned=pruned,
+        ran_at=result["ran_at"],
+    )
+
 
 @app.get("/api/admin/cases", response_model=CaseList, dependencies=[Depends(require_admin)])
 async def admin_cases(status: str | None = None):
     _require_db()
+    # Substrait has no scheduler, so opening the queue is when the check runs. The
+    # throttle is per process and only guards rapid tab opens; the page also polls the
+    # explicit /check endpoint every 5 minutes while it stays open.
+    global _last_check_at
+    ran = None
+    now = _now_local()
+    if _last_check_at is None or (now - _last_check_at).total_seconds() >= 60:
+        try:
+            ran = await _run_checks()
+            _last_check_at = now
+        except Exception:      # noqa: BLE001 — a failed check must not hide the queue
+            log.warning("acknowledgement check failed on queue open", exc_info=True)
+
     try:
         rows = await cases.list_cases(status)
     except ValueError as exc:
@@ -1184,6 +1222,24 @@ async def admin_cases(status: str | None = None):
         last_check=_iso(_last_check_at) if _last_check_at else None,
         triage_configured=bool(os.getenv("TYPESAFE_API_KEY", "").strip()),
     )
+
+
+@app.post(
+    "/api/admin/cases/check",
+    response_model=CheckResult,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_run_check():
+    """Run the acknowledgement check and the retention sweep now (the page's button)."""
+    _require_db()
+    global _last_check_at
+    try:
+        result = await _run_checks()
+    except Exception as exc:   # noqa: BLE001
+        log.warning("manual check failed", exc_info=True)
+        raise HTTPException(status_code=503, detail="The check could not run just now.") from exc
+    _last_check_at = _now_local()
+    return result
 
 
 @app.patch(
