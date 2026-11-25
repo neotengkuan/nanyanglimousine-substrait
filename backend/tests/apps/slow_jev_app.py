@@ -6,6 +6,7 @@ so that every other request waits behind it.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 import time
@@ -25,7 +26,10 @@ import main  # noqa: E402
 SLOW_SECONDS = float(os.environ.get("SLOW_JEVA_SECONDS", "3"))
 
 
+# The model takes real time too, as the real one does. Both calls sleeping is what makes
+# "overlapped" (≈ SLOW_SECONDS) distinguish itself from "serialised" (≈ 2 × SLOW_SECONDS).
 async def _fake_call(messages, *, allow_tools=True):
+    await asyncio.sleep(float(os.environ.get("SLOW_MODEL_SECONDS", "0")))
     return chat.ModelReply(text="ok")
 
 

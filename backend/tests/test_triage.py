@@ -124,17 +124,36 @@ def test_a_real_answer_passes_through_classify(monkeypatch, key):
     assert got.send_now == 0.02
 
 
-def test_the_previous_message_and_draft_reach_the_script(monkeypatch, key):
+def test_the_previous_message_reaches_the_script(monkeypatch, key):
     seen = {}
 
     def fake(key_, message, previous=None, draft=False, timeout=60.0):
-        seen.update(message=message, previous=previous, draft=draft)
+        seen.update(message=message, previous=previous)
         return answers()
 
     monkeypatch.setattr(jev, "ask_jev", fake)
-    triage.triage("Yes please send it", previous_assistant_message="Shall I send it?",
-                  booking_draft_complete=True)
-    assert seen == {"message": "Yes please send it", "previous": "Shall I send it?", "draft": True}
+    triage.triage("Yes please send it", previous_assistant_message="Shall I send it?")
+    assert seen == {"message": "Yes please send it", "previous": "Shall I send it?"}
+
+
+def test_the_draft_flag_is_decided_after_the_answers_not_asked_for(monkeypatch, key):
+    """ask() is draft-blind so it can run alongside the chat model; decide() applies it.
+
+    The same answers must give a different light with and without a draft — that is the
+    whole reason the decision was split off from the request.
+    """
+    seen = {}
+
+    def fake(key_, message, previous=None, draft=False, timeout=60.0):
+        seen["draft_sent"] = draft
+        return answers(send_now=0.92)   # a confident "send it"
+
+    monkeypatch.setattr(jev, "ask_jev", fake)
+    canned = triage.ask("send")
+
+    assert seen["draft_sent"] is False, "the request must not pre-judge the draft"
+    assert triage.decide(canned, booking_draft_complete=False).light == "AMBER"
+    assert triage.decide(canned, booking_draft_complete=True).light == "GREEN"
 
 
 def test_the_timeout_is_per_attempt_and_is_passed_on(monkeypatch, key):

@@ -200,6 +200,44 @@ async def get_case_by_open_key(open_key: str) -> dict | None:
     return _row(row) if row else None
 
 
+async def set_contact(case_id: int, contact: str | None,
+                      booking_reference: str | None = None) -> dict | None:
+    """Fill in a case's contact details, and optionally the booking it turned out to be.
+
+    Only ever fills, never clears: a later message that happens to contain nothing must
+    not wipe what an earlier one told us.
+    """
+    sets = ["contact = COALESCE(%s, contact)"]
+    args: list = [contact]
+    if booking_reference:
+        sets.append("booking_reference = COALESCE(%s, booking_reference)")
+        args.append(booking_reference)
+    args.append(case_id)
+    await db.execute(f"UPDATE cases SET {', '.join(sets)} WHERE id = %s", tuple(args))
+    return await get_case(case_id)
+
+
+async def open_case_for_conversation(conversation_id: str) -> dict | None:
+    """The newest unresolved chat case in a conversation, if there is one.
+
+    A later message's booking reference or number belongs on the case the conversation
+    already raised, not on a second one. Resolved cases are excluded: staff closed it, so
+    a new detail should not quietly reopen it.
+    """
+    if not conversation_id:
+        return None
+    row = await db.fetch_one(
+        f"""
+        SELECT {_COLUMNS} FROM cases
+        WHERE conversation_id = %s AND origin = 'chat' AND status <> 'resolved'
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+        """,
+        (conversation_id,),
+    )
+    return _row(row) if row else None
+
+
 async def set_reminder(case_id: int, state: str, error: str | None) -> None:
     """Record what happened to the acknowledgement/arrival reminder for one case.
 

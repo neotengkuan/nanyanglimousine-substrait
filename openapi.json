@@ -2193,6 +2193,33 @@
      "model": {
       "type": "string",
       "title": "Model"
+     },
+     "case_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Case Id"
+     },
+     "case_updated": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Case Updated"
+     },
+     "asked_for_contact": {
+      "type": "boolean",
+      "title": "Asked For Contact",
+      "default": false
      }
     },
     "type": "object",

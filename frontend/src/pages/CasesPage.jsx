@@ -10,6 +10,7 @@ import {
   originLabel,
   whenLabel,
   caseContext,
+  contactLabel,
   jevNumbers,
 } from "../lib/cases.js";
 
@@ -245,7 +246,9 @@ function CaseRow({ item, passcode, onChanged, onAuthError }) {
 
       <p className="mt-2 whitespace-pre-wrap break-words text-sm text-bone-100">{item.message}</p>
 
-      {item.contact && <p className="mt-1.5 text-xs text-bone-400">{item.contact}</p>}
+      <p className={`mt-1.5 text-xs ${item.contact ? "text-bone-400" : "text-amber-300"}`}>
+        {contactLabel(item)}
+      </p>
 
       <p className="mt-2 text-xs text-bone-400">
         <span className="text-bone-500">Reason: </span>

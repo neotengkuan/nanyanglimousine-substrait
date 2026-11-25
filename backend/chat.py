@@ -458,6 +458,19 @@ async def save_memory(
 REFERENCE_RE = re.compile(r"\bNL-[A-Z0-9]{6}\b")
 
 
+def previous_assistant_message(history: list) -> str | None:
+    """What the assistant last said.
+
+    Jev judges a bare "send" against what it is answering, so this is the context a chat
+    turn passes. The newest assistant turn, not the last item: the latest messages may all
+    be the customer's.
+    """
+    for turn in reversed(history):
+        if getattr(turn, "role", None) == "assistant" and (turn.content or "").strip():
+            return turn.content
+    return None
+
+
 def reference_in_transcript(contents: list[str]) -> str | None:
     """The most recent booking reference mentioned by the assistant, if any.
 

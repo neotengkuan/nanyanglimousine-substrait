@@ -13,6 +13,7 @@ import {
   originLabel,
   whenLabel,
   caseContext,
+  contactLabel,
   jevNumbers,
 } from "../src/lib/cases.js";
 
@@ -70,4 +71,24 @@ test("the context line shows the booking reference, never a raw id", () => {
 test("Jev numbers show as a dash when triage was unavailable", () => {
   assert.equal(jevNumbers({ urgency: null, mood: null, send_now: null }), "— / — / —");
   assert.equal(jevNumbers({ urgency: 4, mood: 2, send_now: 0.06 }), "4.0 / 2.0 / 0.06");
+});
+test("a contactless case says so rather than showing nothing", () => {
+  const justNow = { contact: null, created_at: "2026-11-25T09:00:00" };
+  const at = new Date("2026-11-25T09:05:00");
+  assert.equal(contactLabel(justNow, at), "Contact: none yet");
+});
+
+test("after 30 minutes it says the details never arrived", () => {
+  const old = { contact: null, created_at: "2026-11-25T09:00:00" };
+  assert.equal(contactLabel(old, new Date("2026-11-25T09:30:00")), "No contact given");
+  assert.equal(contactLabel(old, new Date("2026-11-25T09:29:00")), "Contact: none yet");
+});
+
+test("a case with contact shows the contact, never the placeholder", () => {
+  const c = { contact: "+65 9123 4001", created_at: "2000-01-01T00:00:00" };
+  assert.equal(contactLabel(c, new Date()), "+65 9123 4001");
+});
+
+test("an unparseable timestamp falls back to the first wording, not a wrong claim", () => {
+  assert.equal(contactLabel({ contact: null, created_at: "rubbish" }), "Contact: none yet");
 });

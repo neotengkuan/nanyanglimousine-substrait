@@ -58,33 +58,39 @@ def is_configured() -> bool:
     return bool(api_key())
 
 
-def triage(
+def ask(
     message: str,
     *,
     previous_assistant_message: str | None = None,
-    booking_draft_complete: bool = False,
     timeout: float = DEFAULT_TIMEOUT,
-) -> Triage:
-    """Classify one message. Never raises: a failure is an unavailable Triage."""
+) -> dict[str, Any] | None:
+    """Ask Jev the four questions. Returns its answers, or None when unavailable.
+
+    Deliberately separate from `decide`: the answers do not depend on whether a booking
+    draft exists, so the network call can start before the chat knows, and the decision is
+    made afterwards with the truth. `triage()` is the one-shot form for callers that have
+    nothing to overlap.
+    """
     key = api_key()
     if not key:
-        return _unavailable()
-
+        return None
     try:
-        answers = jev.ask_jev(
-            key,
-            message,
-            previous_assistant_message,
-            booking_draft_complete,
-            timeout=timeout,
+        return jev.ask_jev(
+            key, message, previous_assistant_message, False, timeout=timeout
         )
-        light, reason = jev.classify(answers, booking_draft_complete)
     except jev.JevError:
+        return None
+    except Exception:          # noqa: BLE001 — a malformed answer is "no triage"
+        return None
+
+
+def decide(answers: dict[str, Any] | None, booking_draft_complete: bool) -> Triage:
+    """Turn answers (or their absence) into a Triage. Pure; never raises."""
+    if answers is None:
         return _unavailable()
-    except Exception:          # noqa: BLE001 — a malformed answer is still "unavailable"
-        # ask_jev normalises the API's failure modes into JevError, but a shape change on
-        # their side can surface as anything. The caller must never see a traceback for
-        # what is, from its point of view, "no triage".
+    try:
+        light, reason = jev.classify(answers, booking_draft_complete)
+    except Exception:          # noqa: BLE001 — a shape change is still "no triage"
         return _unavailable()
 
     def value(name: str) -> Any:
@@ -100,3 +106,15 @@ def triage(
         mood=float(value("mood")) if value("mood") is not None else None,
         send_now=float(value("send_now")) if value("send_now") is not None else None,
     )
+
+
+def triage(
+    message: str,
+    *,
+    previous_assistant_message: str | None = None,
+    booking_draft_complete: bool = False,
+    timeout: float = DEFAULT_TIMEOUT,
+) -> Triage:
+    """Classify one message. Never raises: a failure is an unavailable Triage."""
+    answers = ask(message, previous_assistant_message=previous_assistant_message, timeout=timeout)
+    return decide(answers, booking_draft_complete)

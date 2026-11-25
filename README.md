@@ -74,9 +74,36 @@ One page for everything that needs a person, RED first. Behind the same
 | `check` | a booking is about to need a person (below) | n/a — never calls Jev |
 | `whatsapp` / `email` / `phone` | staff logs it with "New case" | yes, as AMBER |
 
-Chat triage runs **after** the reply is built and in a threadpool: it changes neither the
-reply nor its latency. The Jev call is blocking (`urllib`), so it must never run on the
-event loop — `tests/test_chat_latency.py` starts a real server to prove it doesn't.
+Chat triage runs **alongside** the reply, and now shapes it in one narrow case. The Jev
+call is blocking (`urllib`), so it always runs in a threadpool — never on the event loop;
+`tests/test_chat_latency.py` starts a real server to prove it, and to prove the turn costs
+about `max(jev, chat)` rather than their sum.
+
+**Changed 2026-11-25.** Until then triage ran behind the reply and changed nothing. The
+request then made the reply depend on the triage outcome, so the Jev call is now started
+beside the chat model and awaited before the reply is returned. The rule that survives:
+if triage is unavailable, the reply is exactly the assistant's — nothing is added, and no
+case is raised.
+
+### Asking for contact details
+
+When a chat message raises an AMBER or RED case with **no booking reference and no phone
+number**, the reply keeps the assistant's answer and appends a short apology asking for
+the booking reference or the mobile number the booking was made with, and gives the office
+number from `knowledge.json` (+65 9619 1711). Nothing is asked when the case already has a
+reference or a number, when the message was GREEN, or when triage was unavailable.
+
+A **later message in the same conversation** that carries a reference or a number updates
+that case instead of raising a new one:
+
+* a reference is linked only if that booking exists — a typo is ignored rather than shown
+  to staff;
+* a number is stored as the case's contact and, by the same rule the chat uses to
+  recognise a returning customer, linked to the most recent booking made with it;
+* updates only ever fill in, never clear — and a case staff have resolved is left alone.
+
+The queue shows `Contact: none yet` on a case with no details, becoming `No contact given`
+once 30 minutes have passed without any.
 
 An **unavailable triage** (no `TYPESAFE_API_KEY`, or a failed call) is the reason for that
 split. Chat stores nothing, because a message nobody could judge is not evidence that a

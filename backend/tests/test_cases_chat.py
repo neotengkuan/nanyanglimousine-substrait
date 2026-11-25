@@ -189,52 +189,72 @@ def _chat_handler():
     raise AssertionError("POST /api/chat not found")
 
 
-def test_the_handler_only_schedules_triage():
-    """No `await`, no call: the reply cannot be waiting on Jev. Asserted on the AST."""
+def _handler_tree():
     tree = ast.parse(Path(_chat_handler().__code__.co_filename).read_text(encoding="utf-8"))
-    handler = next(
-        node for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name == _chat_handler().__name__
-    )
-    # Find names called directly inside the handler (not as an argument to add_task).
-    direct = []
-    for node in ast.walk(handler):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            direct.append(node.func.attr)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            direct.append(node.func.id)
-
-    assert "add_task" in direct, "triage must be scheduled on BackgroundTasks"
-    assert "record" not in direct, "triage.record must be handed to add_task, never called"
-    assert "triage" not in direct and "ask_jev" not in direct
-
-
-def test_triage_is_scheduled_exactly_once():
-    """One add_task for the case queue; a second call would double every case."""
-    tree = ast.parse(Path(_chat_handler().__code__.co_filename).read_text(encoding="utf-8"))
-    handler = next(
+    return next(
         node for node in ast.walk(tree)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         and node.name == _chat_handler().__name__
     )
 
-    scheduled = [
+
+def test_the_handler_never_calls_jev_itself():
+    """The blocking Jev call must go through the threadpool, and only via triage.
+
+    Calling `jev.ask_jev` directly, or calling `triage.ask` on the loop, would hold the
+    event loop for as long as Jev takes. The handler hands it to `run_in_threadpool`, the
+    same way it always has — what changed (2026-11-25) is only *when* it is awaited.
+    """
+    handler = _handler_tree()
+    # Every attribute referenced (called or handed on) and every call made.
+    attrs = {n.attr for n in ast.walk(handler) if isinstance(n, ast.Attribute)}
+    called = {
+        n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
+        for n in ast.walk(handler) if isinstance(n, ast.Call)
+    }
+    assert "ask_jev" not in attrs, "ask_jev blocks; it must not be reached from the handler"
+    assert "ask" in attrs, "the Jev request is started here so it overlaps the model"
+    assert "create_task" in called, "…as a task, so the model call is not delayed by it"
+    assert "threadpool" in " ".join(attrs) or "run_in_threadpool" in called, (
+        "the blocking Jev call must run off the event loop"
+    )
+
+
+def test_the_triage_request_starts_before_the_model_call():
+    """The whole point of the overlap: the Jev call is launched earlier in the body than
+    `chat.call_model`, so the customer waits max(jev, chat) rather than their sum."""
+    handler = _handler_tree()
+    lines = {
+        "triage": next(n.lineno for n in ast.walk(handler)
+                       if isinstance(n, ast.Attribute) and n.attr == "ask"),
+        "model": next(n.lineno for n in ast.walk(handler)
+                      if isinstance(n, ast.Attribute) and n.attr == "call_model"),
+    }
+    assert lines["triage"] < lines["model"], lines
+
+
+def test_the_light_is_decided_exactly_once_in_the_handler():
+    """One `decide`, so the stored light and the reply's decision cannot disagree."""
+    handler = _handler_tree()
+    # Two *references* is correct: one in the normal path, one in the except fallback when
+    # the task raised. What matters is that there is one decision per turn, so the stored
+    # light and the reply cannot disagree — i.e. one call site on the happy path.
+    decides = [
         node for node in ast.walk(handler)
         if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "add_task"
-        and node.args
-        and isinstance(node.args[0], ast.Attribute)
-        and node.args[0].attr == "record"
+        and isinstance(node.func, ast.Attribute) and node.func.attr == "decide"
     ]
-    assert len(scheduled) == 1, f"expected exactly one triage task, found {len(scheduled)}"
+    assert len(decides) == 2, f"expected the try/except pair, found {len(decides)}"
+    # Both are handed the same task result: `response` and the exception fallback to None.
+    assert any(isinstance(a, ast.Await) for d in decides for a in d.args), (
+        "the decision must use the awaited Jev answers"
+    )
 
 
 # ---------------------------------------------------------------- end to end
 
-def test_chat_reply_is_unchanged_by_triage(monkeypatch, model):
-    """The same turn with and without triage produces the same reply text."""
+def test_a_red_message_without_contact_asks_for_it(monkeypatch, model):
+    """The reply keeps the assistant's answer and appends the contact request."""
     from fastapi.testclient import TestClient
     import main
 
@@ -249,25 +269,193 @@ def test_chat_reply_is_unchanged_by_triage(monkeypatch, model):
         return 1
 
     monkeypatch.setattr(cases_chat.cases, "create_case", fake_create)
+    monkeypatch.setattr(cases_chat.cases, "get_case", _returns({"id": 1, "light": "RED"}))
+    monkeypatch.setattr(cases_chat.notify, "notify_red", _noop)
 
     client = TestClient(main.app)
-    body = {"messages": [{"role": "user", "content": "driver isn't here"}], "conversation_id": "c-1"}
-    r = client.post("/api/chat", json=body)
+    r = client.post("/api/chat", json={
+        "messages": [{"role": "user", "content": "driver isn't here"}],
+        "conversation_id": "c-1",
+    })
+    body = r.json()
     assert r.status_code == 200
-    assert r.json()["reply"] == "Thanks — where are you headed?"
-    assert len(written) == 1, "the background task ran, inline under TestClient"
+    assert body["reply"].startswith("Thanks — where are you headed?"), "the answer is kept"
+    assert "booking reference" in body["reply"]
+    assert "mobile number" in body["reply"]
+    assert "+65 9619 1711" in body["reply"]
+    assert body["asked_for_contact"] is True
+    assert body["case_id"] == 1
+    assert len(written) == 1, "the case is stored"
+    assert written[0]["contact"] is None, "no number was given on this turn"
 
-    # Same request with triage unable to reach Jev: identical reply, nothing stored.
-    written.clear()
+
+def test_a_red_message_with_a_number_does_not_ask_for_one(monkeypatch, model):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(urgency=4.0))
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+    written = []
+
+    async def fake_create(**kwargs):
+        written.append(kwargs)
+        return 1
+
+    monkeypatch.setattr(cases_chat.cases, "create_case", fake_create)
+    monkeypatch.setattr(cases_chat.cases, "get_case", _returns({"id": 1, "light": "RED"}))
+    monkeypatch.setattr(cases_chat.notify, "notify_red", _noop)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "driver isn't here, my number is 9123 4567"}],
+        "conversation_id": "c-1",
+    }).json()
+    assert "booking reference" not in body["reply"]
+    assert body["asked_for_contact"] is False
+    assert written[0]["contact"] == "+6591234567"
+
+
+def test_a_red_message_with_a_reference_does_not_ask(monkeypatch, model):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(urgency=4.0))
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+
+    async def fake_create(**kwargs):
+        return 1
+
+    monkeypatch.setattr(cases_chat.cases, "create_case", fake_create)
+    monkeypatch.setattr(cases_chat.cases, "get_case", _returns({"id": 1, "light": "RED"}))
+    monkeypatch.setattr(cases_chat.notify, "notify_red", _noop)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "NL-ABC123: driver isn't here"}],
+        "conversation_id": "c-1",
+    }).json()
+    assert body["asked_for_contact"] is False
+
+
+def test_unavailable_triage_still_changes_nothing(monkeypatch, model):
+    """No case, so nothing to ask about: the reply is exactly the assistant's."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
 
     def boom(*a, **k):
         raise jev.JevError("down")
 
     monkeypatch.setattr(jev, "ask_jev", boom)
-    r2 = client.post("/api/chat", json=body)
-    assert r2.status_code == 200
-    assert r2.json()["reply"] == r.json()["reply"]
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+    written = []
+
+    async def fake_create(**kwargs):
+        written.append(kwargs)
+        return 1
+
+    monkeypatch.setattr(cases_chat.cases, "create_case", fake_create)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "driver isn't here"}],
+        "conversation_id": "c-1",
+    }).json()
+    assert body["reply"] == "Thanks — where are you headed?"
+    assert body["asked_for_contact"] is False
     assert written == []
+
+
+def test_a_green_message_does_not_ask_for_contact(monkeypatch, model):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers())   # GREEN
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "How much to the airport?"}],
+        "conversation_id": "c-1",
+    }).json()
+    assert body["reply"] == "Thanks — where are you headed?"
+    assert body["asked_for_contact"] is False
+
+
+def test_a_later_message_with_a_reference_updates_the_same_case(monkeypatch, model):
+    """The second turn carries what the first asked for; it lands on the first case."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    # Turn 1 is RED; turn 2 (the reply) is GREEN on its own, which is what makes this
+    # test meaningful: the update must not depend on the new message raising a case.
+    answers_by_turn = {"n": 0}
+
+    def fake_ask(*a, **k):
+        answers_by_turn["n"] += 1
+        return answers(urgency=4.0) if answers_by_turn["n"] == 1 else answers()
+
+    monkeypatch.setattr(jev, "ask_jev", fake_ask)
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+
+    created = []
+
+    async def fake_create(**kwargs):
+        created.append(kwargs)
+        return 1
+
+    patched = []
+    existing = {"id": 1, "origin": "chat", "status": "new", "booking_reference": None,
+                "contact": None}
+
+    async def fake_find(conversation_id):
+        return dict(existing)
+
+    async def fake_set_contact(case_id, contact, reference=None):
+        patched.append((case_id, contact, reference))
+        return {**existing, "contact": contact, "booking_reference": reference}
+
+    async def known(reference):
+        return reference == "NL-ABC123"
+
+    monkeypatch.setattr(cases_chat.cases, "create_case", fake_create)
+    monkeypatch.setattr(cases_chat.cases, "get_case", _returns({"id": 1, "light": "RED"}))
+    monkeypatch.setattr(cases_chat.cases, "open_case_for_conversation", fake_find)
+    monkeypatch.setattr(cases_chat.cases, "set_contact", fake_set_contact)
+    monkeypatch.setattr(cases_chat, "_known_booking", known)
+    monkeypatch.setattr(cases_chat.notify, "notify_red", _noop)
+
+    client = TestClient(main.app)
+    client.post("/api/chat", json={
+        "messages": [{"role": "user", "content": "driver isn't here"}],
+        "conversation_id": "c-1",
+    })
+    assert len(created) == 1
+
+    second = client.post("/api/chat", json={
+        "messages": [
+            {"role": "user", "content": "driver isn't here"},
+            {"role": "assistant", "content": "Sorry — flagged. Your reference?"},
+            {"role": "user", "content": "sorry, NL-ABC123"},
+        ],
+        "conversation_id": "c-1",
+    }).json()
+
+    assert len(created) == 1, "no second case for the follow-up"
+    assert second["case_updated"] == 1
+    assert patched == [(1, None, "NL-ABC123")], "the reference is linked on case 1"
+
+
+def _returns(value):
+    """A one-argument async fake that always returns `value`."""
+    async def fake(*args, **kwargs):
+        return value
+    return fake
+
+
+async def _noop(*a, **k):
+    return None
 
 
 def test_chat_works_without_a_conversation_id(monkeypatch, model):
@@ -284,7 +472,10 @@ def test_chat_works_without_a_conversation_id(monkeypatch, model):
         return 1
 
     monkeypatch.setattr(cases_chat.cases, "create_case", fake_create)
+    monkeypatch.setattr(cases_chat.cases, "get_case", _returns({"id": 1, "light": "RED"}))
+    monkeypatch.setattr(cases_chat.notify, "notify_red", _noop)
+
     r = TestClient(main.app).post("/api/chat", json={"messages": [{"role": "user", "content": "help"}]})
     assert r.status_code == 200
     assert written[0]["conversation_id"] is None
-    assert written[0]["open_key"] is None
+    assert written[0]["open_key"] is None, "no conversation id means nothing safe to dedupe on"

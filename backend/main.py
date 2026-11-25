@@ -29,6 +29,8 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
+import asyncio
+
 import acks
 import cases
 import cases_ack
@@ -465,6 +467,10 @@ class ChatOut(BaseModel):
     knowledge_used: dict
     memory_applied: bool
     model: str
+    # What the queue did with this turn, for the page and for tests to observe.
+    case_id: int | None = None
+    case_updated: int | None = None
+    asked_for_contact: bool = False
 
 
 class ChatStatus(BaseModel):
@@ -1028,6 +1034,14 @@ async def chat_turn(body: ChatIn, background: BackgroundTasks):
         history, question=latest_user, memory=memory, phone=body.phone
     )
 
+    # Jev is asked at the same time as the chat model, not after it. The reply now depends
+    # on whether a contactless case was raised, but the added wait is the *difference*
+    # between two network calls rather than Jev's full latency, and the Jev call blocks —
+    # so it runs in a thread, off the event loop.
+    triage_task = asyncio.create_task(
+        run_in_threadpool(triage.ask, latest_user, timeout=triage.DEFAULT_TIMEOUT)
+    )
+
     booking_out: ChatBooking | None = None
     remembered = False
     forgotten = False
@@ -1217,23 +1231,41 @@ async def chat_turn(body: ChatIn, background: BackgroundTasks):
         # "awaiting confirmation" phrase would otherwise leave them without one.
         text = f"{text}\n\nReference: {booking_out.reference}"
 
-    # Triage the customer's message for the staff queue — AFTER the reply is built and off
-    # the request path. Only AMBER/RED messages with a working triage are stored; a GREEN
-    # one is the chatbot's business, and an unavailable triage stores nothing at all
-    # (cases_chat.record is a no-op for both). A failure here can never fail the chat.
-    background.add_task(
-        cases_chat.record,
-        latest_user,
-        conversation_id=body.conversation_id,
-        phone=body.phone,
-        booking_reference=(
-            booking_out.reference if booking_out
-            else chat.reference_in_transcript([m.content for m in history])
-        ),
-        # The chat has no separate draft: a booking created this turn is the only thing
-        # that could have been "sent" (see the requirements, N4).
-        booking_draft_complete=booking_out is not None,
+    # Decide the light now (the answers are already in flight), so the reply can ask for
+    # contact details when a contactless case is about to be raised. The decision is pure.
+    reference = (
+        booking_out.reference if booking_out
+        else chat.reference_in_transcript([m.content for m in history])
     )
+    previous_assistant = chat.previous_assistant_message(history)
+    try:
+        result = triage.decide(await triage_task, booking_out is not None)
+    except Exception:          # noqa: BLE001 — triage must never fail the chat
+        log.warning("triage decision failed for a chat turn", exc_info=True)
+        result = triage.decide(None, booking_out is not None)
+
+    contact = cases_chat.contact_for(body.phone, latest_user)
+    case_id: int | None = None
+    follow_up_id: int | None = None
+    if cases_chat.should_store(result):
+        case_id = await cases_chat.store(
+            latest_user,
+            result,
+            conversation_id=body.conversation_id,
+            contact=contact,
+            booking_reference=reference,
+        )
+        if case_id is not None:
+            await notify.notify_red(await cases.get_case(case_id))
+    elif body.conversation_id:
+        # Not stored this time: the message may still be the one that carries the
+        # reference or number an earlier case is waiting for.
+        follow_up_id = await cases_chat.follow_up(
+            latest_user, conversation_id=body.conversation_id
+        )
+
+    if cases_chat.needs_contact(result, booking_reference=reference, phone=contact):
+        text = cases_chat.reply_with_contact_request(text, COMPANY["phone"])
 
     return ChatOut(
         reply=text,
@@ -1247,6 +1279,9 @@ async def chat_turn(body: ChatIn, background: BackgroundTasks):
         },
         memory_applied=bool(memory),
         model=os.getenv("OPENROUTER_MODEL", chat.DEFAULT_MODEL),
+        case_id=case_id,
+        case_updated=follow_up_id,
+        asked_for_contact=bool(text) and cases_chat.ASK_FOR_CONTACT_MARK in text,
     )
 
 

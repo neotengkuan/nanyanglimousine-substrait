@@ -230,3 +230,68 @@ def test_case_row_numbers_are_json_safe():
 
 async def _coro(value):
     return value
+
+@pytest.mark.asyncio
+async def test_a_contact_update_only_ever_fills(monkeypatch):
+    """A later message with nothing in it must not wipe what an earlier one told us."""
+    executed = []
+
+    async def fake_exec(sql, args=()):
+        executed.append((" ".join(sql.split()), args))
+        return 1
+
+    monkeypatch.setattr(cases.db, "execute", fake_exec)
+    monkeypatch.setattr(cases, "get_case", lambda cid: _coro({"id": cid}))
+
+    await cases.set_contact(5, None, None)
+    sql, _args = executed[0]
+    assert "COALESCE" in sql, "a NULL argument leaves the stored value alone"
+    assert "booking_reference" not in sql, "no reference given, none written"
+
+
+@pytest.mark.asyncio
+async def test_a_contact_update_can_link_the_booking(monkeypatch):
+    executed = []
+
+    async def fake_exec(sql, args=()):
+        executed.append((" ".join(sql.split()), args))
+        return 1
+
+    monkeypatch.setattr(cases.db, "execute", fake_exec)
+    monkeypatch.setattr(cases, "get_case", lambda cid: _coro({"id": cid}))
+
+    await cases.set_contact(5, "+6591234567", "NL-ABC123")
+    sql, args = executed[0]
+    assert "contact = COALESCE(%s, contact)" in sql
+    assert "booking_reference = COALESCE(%s, booking_reference)" in sql
+    assert args == ("+6591234567", "NL-ABC123", 5)
+
+
+@pytest.mark.asyncio
+async def test_the_conversations_open_case_excludes_resolved_ones(monkeypatch):
+    """Staff closed it; a new detail must not quietly reopen it."""
+    seen = {}
+
+    async def fake_one(sql, args=()):
+        seen["sql"] = " ".join(sql.split())
+        seen["args"] = args
+        return None
+
+    monkeypatch.setattr(cases.db, "fetch_one", fake_one)
+    assert await cases.open_case_for_conversation("c-1") is None
+    assert "status <> 'resolved'" in seen["sql"]
+    assert "origin = 'chat'" in seen["sql"]
+    assert seen["args"] == ("c-1",)
+
+
+@pytest.mark.asyncio
+async def test_no_conversation_means_no_lookup(monkeypatch):
+    called = {"n": 0}
+
+    async def fake_one(sql, args=()):
+        called["n"] += 1
+        return None
+
+    monkeypatch.setattr(cases.db, "fetch_one", fake_one)
+    assert await cases.open_case_for_conversation("") is None
+    assert called["n"] == 0

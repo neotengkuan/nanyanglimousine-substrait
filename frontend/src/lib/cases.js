@@ -89,3 +89,22 @@ export function jevNumbers(c) {
     v === null || v === undefined ? "—" : Number(v).toFixed(digits);
   return `${num(c.urgency, 1)} / ${num(c.mood, 1)} / ${num(c.send_now, 2)}`;
 }
+
+// How a case's contact line reads on the queue.
+//
+// A contactless case is the one that most needs a person's eye, so it says so rather than
+// showing nothing. After the grace period it says the details never arrived, which is the
+// signal to call the number the customer was given.
+const CONTACT_GRACE_MINUTES = 30;
+
+export function contactLabel(c, now = new Date()) {
+  if (c.contact) return c.contact;
+  const created = new Date(String(c.created_at || "").replace(" ", "T"));
+  if (Number.isNaN(created.getTime())) return "Contact: none yet";
+  const minutes = (now.getTime() - created.getTime()) / 60000;
+  return minutes >= CONTACT_GRACE_MINUTES
+    ? "No contact given"
+    : "Contact: none yet";
+}
+
+export const CONTACT_GRACE = CONTACT_GRACE_MINUTES;
