@@ -157,7 +157,13 @@ export default function AckPage() {
         {acknowledged ? "Thank you — acknowledged" : "Please confirm this trip"}
       </h1>
       <p className="mt-1.5 text-sm text-bone-500">
-        {isDriver
+        {acknowledged
+          ? // The form is behind them; don't ask again. Only the arrival action, if any,
+            // is still open.
+            isDriver && !arrived && view.can_arrive
+            ? "Our team has your confirmation. Let us know when you reach the pickup point."
+            : "Our team has your confirmation. You can close this page."
+          : isDriver
           ? "Confirm you have this pickup. You can also tell us if you've arrived at the pickup point."
           : "Confirm this pickup so our team knows you've seen the details."}
       </p>
