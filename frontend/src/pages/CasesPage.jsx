@@ -520,11 +520,21 @@ export default function CasesPage() {
 
       {checkNote && <p className="mt-6 text-xs text-emerald-300">{checkNote}</p>}
       <p className="mt-6 text-xs text-bone-500">
+        {data?.scheduler_configured === false ? (
+          <span className="text-amber-300">Scheduler not configured (CHECK_TOKEN is unset) — nothing runs unless this page is open.</span>
+        ) : data?.last_scheduler_run ? (
+          `Scheduler last ran ${whenLabel(data.last_scheduler_run)}.`
+        ) : (
+          "The scheduler has not run yet."
+        )}
+      </p>
+      <p className="mt-1 text-xs text-bone-500">
         {data?.last_check
-          ? `Acknowledgement check last ran ${whenLabel(data.last_check)}.`
-          : "Acknowledgement check has not run in this session."}{" "}
-        It also runs every 5 minutes while this page is open, and when you press Run check
-        now. Nothing runs while the page is closed.
+          ? `This page's own check last ran ${whenLabel(data.last_check)}.`
+          : "This page has not run a check yet this session."}{" "}
+        {data?.scheduler_configured === false
+          ? "This page also runs it every 5 minutes while open, and on Run check now. With no scheduler configured, nothing runs while the page is closed."
+          : "This page also runs it every 5 minutes while open, and on Run check now; the scheduler covers the rest."}
       </p>
     </div>
   );

@@ -134,9 +134,29 @@ def test_v9_reminder_marks_are_nullable_so_a_booking_waits_for_its_address():
                 or "VARCHAR(300) NULL" in stmt.upper()
 
 
+# ------------------------------------------------------------- V10 / V11
+
+def test_v10_voids_a_token_without_deleting_it():
+    """A deleted token cannot explain itself; the old driver must be told what happened."""
+    stmts = migration("V10__reassignment_and_booking_status.sql")
+    joined = " ".join(stmts)
+    assert "CREATE TABLE voided_ack_tokens" in joined
+    assert "reason" in joined and "driver_name" in joined
+    assert "ALTER TABLE cases ADD COLUMN booking_status" in joined
+
+
+def test_v11_is_a_key_value_table_with_a_database_maintained_time():
+    stmts = migration("V11__scheduler_state.sql")
+    (stmt,) = stmts
+    assert "CREATE TABLE app_state" in stmt
+    assert "PRIMARY KEY (state_key)" in stmt
+    assert "ON UPDATE CURRENT_TIMESTAMP" in stmt, "the row time is the database's"
+
+
 @pytest.mark.parametrize("name", [
     "V5__cases.sql", "V6__booking_acknowledgements.sql", "V7__driver_phone.sql",
-    "V8__case_notify.sql", "V9__ack_reminders.sql",
+    "V8__case_notify.sql", "V9__ack_reminders.sql", "V10__reassignment_and_booking_status.sql",
+    "V11__scheduler_state.sql",
 ])
 def test_new_migration_has_a_human_comment(name):
     """The existing migrations explain why, not what; keep that up."""

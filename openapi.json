@@ -549,6 +549,53 @@
     }
    }
   },
+  "/api/cases/run-check": {
+   "post": {
+    "summary": "Run the acknowledgement check (scheduler)",
+    "description": "The scheduler's entry point: same check as the button, authenticated differently.\n\nAn EventBridge rule cannot hold the admin passcode — a passcode is for people — so this\nhas its own secret. The comparison is constant-time: a token check that returns early\nleaks the secret a character at a time to anyone willing to time it.\n\nThe body is ignored on purpose. EventBridge posts its own envelope (source, detail,\ntime, …) and refusing it would mean every rule needed a matching schema here. The\nrequest is read and discarded rather than parsed.\n\nSafe every five minutes: cases are deduped by `open_key`, and each reminder is\nclaimed with a conditional UPDATE, so a retry or an overlapping manual run adds\nnothing and sends nothing twice.",
+    "operationId": "scheduler_run_check_api_cases_run_check_post",
+    "parameters": [
+     {
+      "name": "x-check-token",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Check-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CheckResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/admin/cases/check": {
    "post": {
     "summary": "Admin Run Check",
@@ -1855,6 +1902,22 @@
        }
       ],
       "title": "Last Check"
+     },
+     "last_scheduler_run": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Scheduler Run"
+     },
+     "scheduler_configured": {
+      "type": "boolean",
+      "title": "Scheduler Configured",
+      "default": true
      },
      "triage_configured": {
       "type": "boolean",

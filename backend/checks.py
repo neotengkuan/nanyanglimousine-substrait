@@ -153,16 +153,31 @@ RULE_REMINDER = {
 # — the customer asking them to confirm it is the wrong direction.
 NO_REMINDER_RULES = (RULE_NO_DRIVER, RULE_NOT_CONFIRMED)
 
+# Claiming a reminder is a conditional UPDATE, not a read-then-write: two runs that
+# overlap (an EventBridge retry landing on the same minute as a manual "Run check now")
+# both read "not stamped" and both send if the check and the write are separate. The
+# `WHERE ... IS NULL` makes the row itself the lock — MySQL reports how many rows it
+# changed, and only the caller that changed one may send.
 STAMP_SQL = {
-    "reminder_ack_sent_at": "UPDATE bookings SET reminder_ack_sent_at = %s WHERE id = %s",
+    "reminder_ack_sent_at": (
+        "UPDATE bookings SET reminder_ack_sent_at = %s "
+        "WHERE id = %s AND reminder_ack_sent_at IS NULL"
+    ),
     "reminder_arrival_sent_at": (
-        "UPDATE bookings SET reminder_arrival_sent_at = %s WHERE id = %s"
+        "UPDATE bookings SET reminder_arrival_sent_at = %s "
+        "WHERE id = %s AND reminder_arrival_sent_at IS NULL"
     ),
 }
 
 
-async def _stamp(booking_id: int, column: str, at: datetime) -> None:
-    await db.execute(STAMP_SQL[column], (at, booking_id))
+async def _claim_reminder(booking_id: int, column: str, at: datetime) -> bool:
+    """Take the right to send this reminder. True for exactly one caller.
+
+    Returns False when another run has already claimed it — which is the normal outcome of
+    a retry, not an error.
+    """
+    affected = await db.execute(STAMP_SQL[column], (at, booking_id))
+    return affected == 1
 
 
 async def _remind(booking: dict, rule: str, case_id: int | None, moment: datetime,
@@ -191,7 +206,11 @@ async def _remind(booking: dict, rule: str, case_id: int | None, moment: datetim
             await _record_reminder(case_id, "failed", "no base URL to build the link")
         return False
 
-    await _stamp(int(booking["booking_id"]), stamp_column, moment)
+    claimed = await _claim_reminder(int(booking["booking_id"]), stamp_column, moment)
+    if not claimed:
+        # Another run got there first between our read and this write. Sending now would
+        # be the duplicate the stamp exists to prevent.
+        return False
     outcome = await reminders.send(booking, kind, base_url)
 
     if case_id is not None and outcome.attempted:

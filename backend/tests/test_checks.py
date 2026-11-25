@@ -272,3 +272,101 @@ def _stub_candidates(monkeypatch, rows):
 def await_run(now):
     import asyncio
     return asyncio.run(checks.run(now, "https://x"))
+
+
+# ------------------------------------------------- the reminder claim is atomic (#11)
+
+def test_only_the_caller_that_claims_the_row_may_send(monkeypatch):
+    """Two overlapping runs must not both send.
+
+    EventBridge retries can land on the same minute as a manual "Run check now", and the
+    old read-then-write let both read "not stamped" and both send. The conditional UPDATE
+    reports how many rows it changed; a loser must send nothing.
+    """
+    import asyncio
+    import reminders as r
+
+    sent = []
+
+    async def fake_send(booking, kind, base_url):
+        sent.append(kind)
+        return r.Outcome(attempted=["driver"], skipped=[], failed=False, error=None)
+
+    async def loser(sql, args=()):
+        return 0            # someone else already stamped this row
+
+    monkeypatch.setattr(checks.reminders, "send", fake_send)
+    monkeypatch.setattr(checks.db, "execute", loser)
+
+    booking = {"booking_id": 12, "reference": "NL-A", "pickup_at": NOW,
+               "driver_email": "d@x.sg", "customer_email": "c@x.sg",
+               "driver_acked_at": None, "passenger_acked_at": None,
+               "driver_arrived_at": None, "reminder_ack_sent_at": None,
+               "reminder_arrival_sent_at": None, "driver_name": "Ravi"}
+    asyncio.run(checks._remind(booking, checks.RULE_MISSING_ACK, None, NOW,
+                               "https://x", "reminder_ack_sent_at"))
+    assert sent == [], "a run that lost the claim must not send"
+
+
+def test_the_claim_is_a_conditional_update(monkeypatch):
+    """The row itself is the lock: no read-then-write window."""
+    sql = checks.STAMP_SQL["reminder_ack_sent_at"]
+    assert "IS NULL" in sql, "without this the UPDATE is unconditional and always wins"
+    assert sql.strip().upper().startswith("UPDATE BOOKINGS SET")
+
+
+# ------------------------------------------- safe to call every five minutes (#11)
+
+@pytest.mark.asyncio
+async def test_repeated_runs_create_nothing_new(monkeypatch):
+    """The scheduler calls this every five minutes; a quiet interval must be quiet."""
+    import reminders as r
+    made, sent = [], []
+
+    async def fake_candidates(now):
+        return [{"booking_id": 12, "reference": "NL-A", "status": "confirmed",
+                 "pickup_at": now + timedelta(minutes=40), "driver_name": "Ravi",
+                 "driver_email": "d@x.sg", "customer_email": "c@x.sg",
+                 "driver_acked_at": None, "passenger_acked_at": None,
+                 "driver_arrived_at": None, "reminder_ack_sent_at": None,
+                 "reminder_arrival_sent_at": None}]
+
+    async def fake_create(**kwargs):
+        if any(c.get("open_key") == kwargs["open_key"] for c in made):
+            return None
+        made.append(kwargs)
+        return len(made)
+
+    async def fake_send(booking, kind, base_url):
+        sent.append(kind)
+        return r.Outcome(attempted=["driver"], skipped=[], failed=False, error=None)
+
+    stamps = set()
+
+    async def claim(sql, args=()):
+        column = sql.split("SET ")[1].split(" =")[0]
+        if column in stamps:
+            return 0
+        stamps.add(column)
+        return 1
+
+    monkeypatch.setattr(checks, "candidates", fake_candidates)
+    monkeypatch.setattr(checks.cases, "create_case", fake_create)
+    monkeypatch.setattr(checks.cases, "get_case", lambda cid: _coro({"id": 1, "light": "RED"}))
+    monkeypatch.setattr(checks.cases, "get_case_by_open_key",
+                        lambda k: _coro({"id": 1}))
+    monkeypatch.setattr(checks.cases, "set_reminder", lambda *a: _coro(None))
+    monkeypatch.setattr(checks.notify, "notify_red", lambda c: _coro(None))
+    monkeypatch.setattr(checks.reminders, "send", fake_send)
+    monkeypatch.setattr(checks.db, "execute", claim)
+
+    first = await checks.run(NOW, "https://x")
+    second = await checks.run(NOW + timedelta(minutes=5), "https://x")
+
+    assert first["created"] == 1 and first["reminded"] == 1
+    assert second["created"] == 0, "a second run within the window adds no case"
+    assert second["reminded"] == 0, "and sends no reminder"
+
+
+async def _coro(value):
+    return value

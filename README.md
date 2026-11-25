@@ -129,15 +129,32 @@ has nobody to write to — that is the whole problem — and a pending booking i
 own job, not the customer's. The queue shows each case's booking status, so a
 "no driver" case against a `pending` trip is visible at a glance.
 
-**Substrait has no scheduler.** There is no cron in the manifest and the app is a single
-container, so the check runs when `/admin/cases` is opened, every 5 minutes **while that
-page stays open**, and when staff press **Run check now**. With the page closed, nothing
-runs — an at-risk booking on an unattended night waits until somebody opens the queue.
-The page says this; please do not describe it as a 5-minute cron. The same pass deletes
-resolved cases older than 90 days.
+**Running it.** Substrait has no cron in the manifest and the app is a single container,
+so there are three triggers, all calling the same check:
 
-To add a real cadence, the honest options are an external trigger hitting
-`POST /api/admin/cases/check` with the passcode, or a worker — neither is in this build.
+| Trigger | Auth | Notes |
+| --- | --- | --- |
+| `POST /api/cases/run-check` | `X-Check-Token: <CHECK_TOKEN>` | The scheduler’s entry point — point an EventBridge rule (or any cron) at it every 5 minutes. Ignores the request body, so EventBridge’s envelope is accepted as-is. |
+| opening `/admin/cases` | admin passcode | Once a minute per process. |
+| **Run check now** | admin passcode | Always runs. |
+
+The scheduler endpoint answers **503** until `CHECK_TOKEN` is set, and **401** for a wrong
+or missing token; the comparison is constant-time. It never uses the admin passcode — a
+passcode is for people, a token is for a machine.
+
+The queue shows two different times and they answer different questions:
+
+* **Scheduler last ran …** — stored in `app_state`, so it survives a restart and is the
+  same in every replica. This is "is the five-minute rule firing?". It says the scheduler
+  is not configured when `CHECK_TOKEN` is unset.
+* **This page has not run a check yet this session** — the page’s own run, in process
+  memory only.
+
+**Safe to call every five minutes.** Cases are deduped by a unique `open_key`, and each
+reminder is claimed with a conditional `UPDATE … WHERE reminder_x IS NULL`: the row is the
+lock, so a retry landing on the same minute as a manual click cannot both send. A quiet
+interval creates nothing and sends nothing. The same pass deletes resolved cases older
+than 90 days.
 
 ### Acknowledgement links
 

@@ -41,6 +41,7 @@ import db
 import knowledge
 import notify
 import pricing
+import state
 import triage
 import whatsapp
 from starlette.concurrency import run_in_threadpool
@@ -63,6 +64,10 @@ app = FastAPI(
 )
 
 ADMIN_PASSCODE = os.getenv("ADMIN_PASSCODE", "")
+
+# Bearer-style secret for the external scheduler (an EventBridge rule POSTing every five
+# minutes). Read from the environment only; never logged, never returned.
+CHECK_TOKEN = os.getenv("CHECK_TOKEN", "")
 
 # Optional. When set, the app can measure route distance later (base fare only until
 # then). Never required to start: the quote names distance-based fees and defers them
@@ -358,6 +363,11 @@ class CaseList(BaseModel):
     # it so staff can see the queue is not stale; None means "not since this container
     # started", not "never".
     last_check: str | None = None
+    # The last run of the *scheduler* endpoint, from app_state — durable, unlike
+    # `last_check`, and a different question: "is the five-minute rule firing?", not
+    # "has anyone opened this page?".
+    last_scheduler_run: str | None = None
+    scheduler_configured: bool = True
     triage_configured: bool = True
     # Diagnostics only, and only here (passcode-gated) — never the value itself, just
     # whether the key reached the container and how long it is. Same idea as
@@ -1431,9 +1441,57 @@ async def admin_cases(request: Request, status: str | None = None):
     return CaseList(
         cases=[CaseOut(**r) for r in rows],
         last_check=_iso(_last_check_at) if _last_check_at else None,
+        last_scheduler_run=await state.get_time(state.LAST_SCHEDULER_RUN),
+        scheduler_configured=bool(CHECK_TOKEN),
         triage_configured=bool(os.getenv("TYPESAFE_API_KEY", "").strip()),
         triage_key_length=len(os.getenv("TYPESAFE_API_KEY", "").strip()),
     )
+
+
+@app.post(
+    "/api/cases/run-check",
+    response_model=CheckResult,
+    summary="Run the acknowledgement check (scheduler)",
+)
+async def scheduler_run_check(request: Request, x_check_token: str | None = Header(default=None)):
+    """The scheduler's entry point: same check as the button, authenticated differently.
+
+    An EventBridge rule cannot hold the admin passcode — a passcode is for people — so this
+    has its own secret. The comparison is constant-time: a token check that returns early
+    leaks the secret a character at a time to anyone willing to time it.
+
+    The body is ignored on purpose. EventBridge posts its own envelope (source, detail,
+    time, …) and refusing it would mean every rule needed a matching schema here. The
+    request is read and discarded rather than parsed.
+
+    Safe every five minutes: cases are deduped by `open_key`, and each reminder is
+    claimed with a conditional UPDATE, so a retry or an overlapping manual run adds
+    nothing and sends nothing twice.
+    """
+    _require_db()
+    if not CHECK_TOKEN:
+        raise HTTPException(
+            status_code=503,
+            detail="The scheduler endpoint is not configured. Set CHECK_TOKEN in the app's settings.",
+        )
+    if not x_check_token or not hmac.compare_digest(x_check_token, CHECK_TOKEN):
+        raise HTTPException(status_code=401, detail="Bad or missing check token.")
+
+    # Drain an EventBridge envelope without trusting or parsing it.
+    try:
+        await request.body()
+    except Exception:          # noqa: BLE001 — the body is not required
+        pass
+
+    try:
+        result = await _run_checks(_base_url(request))
+    except Exception as exc:   # noqa: BLE001
+        log.warning("scheduler check failed", exc_info=True)
+        raise HTTPException(status_code=503, detail="The check could not run just now.") from exc
+
+    # Stored, so "last run by scheduler" survives a restart and is visible to the page.
+    await state.stamp_now(state.LAST_SCHEDULER_RUN)
+    return result
 
 
 @app.post(

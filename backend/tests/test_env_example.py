@@ -34,7 +34,7 @@ def test_platform_variables_are_not_declared():
 
 def test_the_case_queue_secrets_are_declared_and_marked_secret():
     by_name = dict(entries())
-    for name in ("TYPESAFE_API_KEY", "GMAIL_USER", "GMAIL_APP_PASSWORD"):
+    for name in ("TYPESAFE_API_KEY", "GMAIL_USER", "GMAIL_APP_PASSWORD", "CHECK_TOKEN"):
         assert name in by_name, f"{name} must reach the portal"
         assert by_name[name] is True, f"{name} must be marked '# secret'"
 
