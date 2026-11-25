@@ -266,10 +266,9 @@ async def _known_booking(reference: str) -> bool:
 ASK_FOR_CONTACT_MARK = "flagged this for our team"
 
 ASK_FOR_CONTACT = (
-    "Sorry — I've flagged this for our team. To make sure they can reach you and find "
-    "your booking, could you reply with your booking reference (it looks like "
-    "NL-ABC123) or the mobile number the booking was made with? "
-    "You can also call us on {phone}."
+    "Sorry for the trouble — I've flagged this for our team. So they can find your "
+    "booking, please reply with your booking reference (it looks like NL-ABC123) or the "
+    "mobile number you booked with. You can also call us on {phone}."
 )
 
 

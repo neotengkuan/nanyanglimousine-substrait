@@ -1120,3 +1120,50 @@ def test_admin_delete_uses_the_same_key_format(monkeypatch):
                       headers={"X-Admin-Passcode": "pw"})
     assert r.json()["deleted"] is True
     assert store == set()
+
+
+# ------------------------------------------------------- the company's real contact
+
+def test_the_prompt_gives_only_the_company_numbers():
+    """The model was inventing numbers (+65 6734 5000) that are nowhere in the data.
+
+    Found on the deployed app, 2026-11-25: a stranded customer was told to call a number
+    the company does not own. The block is built from knowledge.json, and the prompt
+    forbids any other.
+    """
+    import chat
+    import knowledge
+
+    block = chat.contact_block()
+    company = knowledge.company()
+    assert company["phone"] in block
+    for number in company["whatsapp"]:
+        assert number in block
+
+
+def test_the_contact_block_contains_exactly_the_knowledge_numbers():
+    import re
+
+    import chat
+    import knowledge
+
+    block = chat.contact_block()
+    found = set(re.findall(r"\+65[\s-]?\d{4}[\s-]?\d{4}", block))
+    expected = {knowledge.company()["phone"], *knowledge.company()["whatsapp"]}
+    assert found == expected, f"unexpected numbers in the prompt: {found - expected}"
+
+
+def test_the_system_prompt_forbids_inventing_a_number():
+    import chat
+
+    assert "Never invent" in chat.SYSTEM_PROMPT
+    assert "COMPANY CONTACT" in chat.SYSTEM_PROMPT
+
+
+def test_the_contact_block_is_sent_with_every_request():
+    import chat
+
+    msgs = chat.build_request([_user("driver is late")], question="driver is late", memory=None)
+    bodies = [m["content"] for m in msgs if m["role"] == "system"]
+    assert any("COMPANY CONTACT" in b for b in bodies)
+    assert any("+65 9619 1711" in b for b in bodies)

@@ -46,6 +46,9 @@ booking for them.
 Rules you must follow:
 - Quote ONLY the base fares given to you in the FARE INFORMATION block. Never invent,
   estimate or interpolate a price.
+- Use ONLY the phone numbers in the COMPANY CONTACT block. Never invent, recall or guess
+  a number, and never offer a WhatsApp number that is not listed there. If you want the
+  customer to call, give the number exactly as written in that block.
 - Distance-based charges (long-distance beyond the included distance, extra stops) are
   NOT something you can calculate. Say clearly that these are confirmed by staff.
 - Every price you mention must be followed by the note that exact quotations depend on
@@ -686,6 +689,28 @@ async def call_model(
     return ModelReply(text=(choice.get("content") or "").strip(), tool_calls=calls)
 
 
+def contact_block() -> str:
+    """The company's real contact details, for the model to quote.
+
+    Without this the model makes numbers up — it was telling stranded customers to call
+    "+65 6734 5000", which is not the company's number and appears nowhere in
+    knowledge.json. The prompt forbids inventing one; this is what it may use instead.
+    """
+    company = knowledge.company()
+    lines = [
+        "COMPANY CONTACT — the only contact details you may give:",
+        f"Phone: {company['phone']}",
+    ]
+    whatsapp = [w for w in (company.get("whatsapp") or []) if w]
+    if whatsapp:
+        lines.append("WhatsApp: " + ", ".join(whatsapp))
+    if company.get("email"):
+        lines.append(f"Email: {company['email']}")
+    if company.get("hours"):
+        lines.append(f"Hours: {company['hours']}")
+    return "\n".join(lines)
+
+
 def build_request(
     history: list[ChatMessage],
     *,
@@ -698,7 +723,10 @@ def build_request(
     Order: system prompt, the matched knowledge slice, memory (if any), then the whole
     transcript. The transcript is the conversation state — nothing is summarised away.
     """
-    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": contact_block()},
+    ]
 
     sel = select_knowledge(question)
     rendered = render_knowledge(sel)
