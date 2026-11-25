@@ -30,12 +30,15 @@ async def record_feedback(
     reference: str,
     contact: str | None,
     feedback: str,
-) -> int | None:
+) -> "triage.Triage | None":
     """Triage one piece of feedback and save a case if it is AMBER or RED.
 
     An unavailable triage is saved too (as AMBER); only GREEN and empty feedback are
     dropped. Never raises into the caller: the acknowledgement is already recorded by the
     time this runs, and a case is the lesser record.
+
+    Returns the Triage that decided it (so the caller can record the light on the
+    acknowledgement row), or None when nothing was kept.
     """
     text = feedback.strip()
     if not text:
@@ -59,7 +62,7 @@ async def record_feedback(
         )
         if case_id is not None:
             await notify.notify_red(await cases.get_case(case_id))
-        return case_id
+        return result
     except Exception:          # noqa: BLE001 — the ack is recorded; a case is best effort
         log.warning("ack feedback triage failed; the acknowledgement was recorded", exc_info=True)
         return None

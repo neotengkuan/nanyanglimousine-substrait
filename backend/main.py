@@ -925,16 +925,22 @@ async def submit_acknowledgement(token: str, body: AckIn):
 
     feedback = (body.feedback or "").strip()
     if feedback:
-        case_id = await cases_ack.record_feedback(
+        triaged = await cases_ack.record_feedback(
             booking_id=booking_id,
             role=role,
             reference=summary["reference"],
             contact=None,
             feedback=feedback,
         )
-        if case_id is not None:
-            # Kept for the case row's provenance; the case itself carries the light.
-            await acks.set_feedback_light(booking_id, role, "triaged")
+        if triaged is not None:
+            # Keep the light on the acknowledgement row too. This is bookkeeping *about*
+            # a case that already exists, so a failure here must never surface to the
+            # driver who just acknowledged — a 500 after a successful write was exactly
+            # what happened when this column was handed a value it could not hold.
+            try:
+                await acks.set_feedback_light(booking_id, role, triaged.light)
+            except Exception:   # noqa: BLE001
+                log.warning("could not store feedback_light for booking %s", booking_id, exc_info=True)
 
     return AckResult(
         acknowledged_at=_iso(acknowledged_at),

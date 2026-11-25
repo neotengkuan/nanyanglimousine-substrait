@@ -55,7 +55,16 @@ def case_store(monkeypatch):
         calls.append(kwargs)
         return len(calls)
 
+    async def fake_get(case_id):
+        row = calls[case_id - 1]
+        return {"id": case_id, "light": "AMBER", "origin": "ack", **row}
+
+    async def no_email(case):
+        return None
+
     monkeypatch.setattr(cases_ack.cases, "create_case", fake_create)
+    monkeypatch.setattr(cases_ack.cases, "get_case", fake_get)
+    monkeypatch.setattr(cases_ack.notify, "notify_red", no_email)
     return calls
 
 
@@ -271,6 +280,49 @@ def test_feedback_is_still_triaged_when_jev_is_unavailable(client, monkeypatch, 
     assert body["acknowledged_at"] == "2026-11-25T17:00:00", "the ack is recorded first"
     (case,) = case_store
     assert (case["light"], case["reason"]) == ("AMBER", "triage unavailable")
+
+
+def _record_light(monkeypatch):
+    """Capture what the feedback light is set to, instead of swallowing it."""
+    seen = []
+
+    async def fake_set_light(booking_id, role, light):
+        seen.append(light)
+
+    monkeypatch.setattr(acks, "set_feedback_light", fake_set_light)
+    return seen
+
+
+def test_the_feedback_light_is_a_light_the_column_can_hold(client, monkeypatch, case_store):
+    """Regression: 'triaged' went into a VARCHAR(5) and 500'd after the ack was saved."""
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(
+        intent="complaint", urgency=4.0, mood=2.0))
+    _serve(monkeypatch, summary(), acknowledged=(None, None))
+    lights = _record_light(monkeypatch)
+
+    client.post(f"/api/ack/{TOKEN}", json={"feedback": "the driver never showed up"})
+    assert lights, "the light should be recorded for a kept case"
+    assert lights[0] in ("RED", "AMBER", "GREEN")
+    assert len(lights[0]) <= 5, "the column is VARCHAR(5)"
+
+
+def test_a_failure_storing_the_light_never_fails_the_acknowledgement(client, monkeypatch, case_store):
+    """The ack and the case are already saved; bookkeeping must not turn into a 500."""
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: answers(
+        intent="complaint", urgency=4.0, mood=2.0))
+
+    async def boom(booking_id, role, light):
+        raise RuntimeError("Data too long for column 'feedback_light'")
+
+    _serve(monkeypatch, summary(), acknowledged=(None, None))
+    monkeypatch.setattr(acks, "set_feedback_light", boom)
+
+    r = client.post(f"/api/ack/{TOKEN}", json={"feedback": "the driver never showed up"})
+    assert r.status_code == 200
+    assert r.json()["acknowledged_at"] == "2026-11-25T17:00:00"
+    assert len(case_store) == 1, "the case was still created"
 
 
 def test_empty_feedback_creates_no_case(client, monkeypatch, case_store):
