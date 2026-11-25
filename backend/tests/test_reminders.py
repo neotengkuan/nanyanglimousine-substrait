@@ -204,9 +204,20 @@ def world(monkeypatch, mail):
     async def fake_set_reminder(case_id, state, error):
         reminders_recorded.append((case_id, state, error))
 
-    async def fake_execute(sql, args=()):
-        stamps[sql.split("SET ")[1].split(" =")[0]] = args[0]
-        return 1
+    # Reminders are claimed and recorded in booking_reminders now, not on the booking.
+    async def fake_claim(booking_id, kind, at):
+        if kind in stamps:
+            return False
+        stamps[kind] = at
+        return True
+
+    outcomes = []
+
+    async def fake_record(booking_id, kind, state, error):
+        outcomes.append((kind, state, error))
+
+    async def no_latest(booking_id):
+        return None
 
     async def no_email(case):
         return None
@@ -218,9 +229,11 @@ def world(monkeypatch, mail):
     monkeypatch.setattr(checks.cases, "get_case_by_open_key", fake_by_key)
     monkeypatch.setattr(checks.cases, "set_reminder", fake_set_reminder)
     monkeypatch.setattr(checks.notify, "notify_red", no_email)
-    monkeypatch.setattr(checks.db, "execute", fake_execute)
+    monkeypatch.setattr(checks.reminder_log, "claim", fake_claim)
+    monkeypatch.setattr(checks.reminder_log, "record", fake_record)
+    monkeypatch.setattr(checks.reminder_log, "latest_error", no_latest)
     return {"state": state, "stamps": stamps, "cases": cases_made,
-            "recorded": reminders_recorded}
+            "recorded": reminders_recorded, "outcomes": outcomes}
 
 
 @pytest.mark.asyncio
@@ -229,7 +242,7 @@ async def test_the_ack_reminder_is_sent_once_and_stamped(world, mail):
 
     assert result["reminded"] == 1
     assert len(mail) == 2, "driver and passenger"
-    assert "reminder_ack_sent_at" in world["stamps"]
+    assert reminders.KIND_ACK in world["stamps"]
 
 
 @pytest.mark.asyncio
@@ -259,8 +272,10 @@ async def test_a_failed_send_is_still_stamped_and_recorded_on_the_case(world, ma
         r.notify._send = original
 
     assert result["reminded"] == 1, "it was attempted"
-    assert "reminder_ack_sent_at" in world["stamps"], "stamped even though it failed"
-    state, error = [(s, e) for _, s, e in world["recorded"]][0]
+    assert reminders.KIND_ACK in world["stamps"], "claimed even though it failed"
+    # The case does not exist yet (it opens at T-45), so the outcome is recorded on the
+    # reminder itself and inherited by the case when it opens.
+    state, error = [(s, e) for _, s, e in world["outcomes"]][0]
     assert state == "failed" and "connection refused" in error
 
 
@@ -271,7 +286,7 @@ async def test_with_no_address_the_reminder_waits_rather_than_burning_its_stamp(
 
     result = await checks.run(NOW, BASE)
     assert result["reminded"] == 0
-    assert "reminder_ack_sent_at" not in world["stamps"]
+    assert reminders.KIND_ACK not in world["stamps"]
 
     world["state"]["booking"] = {}
     result = await checks.run(NOW + timedelta(minutes=5), BASE)
@@ -284,8 +299,8 @@ async def test_no_base_url_records_the_problem_and_sends_nothing(world, mail):
     result = await checks.run(NOW, None)
     assert result["reminded"] == 0
     assert mail == []
-    assert any(s == "failed" and "base URL" in (e or "") for _, s, e in world["recorded"])
-    assert "reminder_ack_sent_at" not in world["stamps"], "not stamped, so it can still go"
+    assert any(s == "failed" and "base URL" in (e or "") for _, s, e in world["outcomes"])
+    assert reminders.KIND_ACK not in world["stamps"], "not stamped, so it can still go"
 
 
 @pytest.mark.asyncio
@@ -296,7 +311,7 @@ async def test_the_arrival_reminder_fires_inside_fifteen_minutes(world, mail):
     result = await checks.run(NOW, BASE)
 
     assert result["reminded"] == 1
-    assert "reminder_arrival_sent_at" in world["stamps"]
+    assert reminders.KIND_ARRIVAL in world["stamps"]
     (message,) = mail
     assert message["to"] == "ravi@example.com"
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -19,8 +19,15 @@ os.environ.setdefault("OPENROUTER_API_KEY", "test-key-not-real")
 
 import acks  # noqa: E402
 
-PICKUP = datetime(2026, 11, 25, 18, 0)
-NOW = datetime(2026, 11, 25, 17, 0)
+# Relative to the moment the test runs, not a fixed date: a hard-coded pickup stops being
+# "in the future" within hours, and the link-expiry rule then turns every assertion into a
+# 410. These tests are about the page, not about today's date.
+#
+# In the *service* timezone, not the container's. The app compares a pickup against UTC+8
+# wall-clock; a fixture built from `datetime.now()` on a UTC box is eight hours behind and
+# every "future" pickup reads as long past.
+NOW = datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None, microsecond=0)
+PICKUP = NOW + timedelta(hours=1)
 
 
 class FakeCursor:

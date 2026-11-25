@@ -8,15 +8,19 @@ Two kinds, matching the two check rules:
                 is how people learn to ignore these.
   * `arrival` — at T-15 min, the driver is emailed the arrival link.
 
-"Never the same reminder twice" is a stamp on the booking (`reminder_ack_sent_at`,
-`reminder_arrival_sent_at`), set when the email is *dispatched*. It is stamped even when
-sending fails, deliberately: retrying a broken send every five minutes for an hour is the
-duplicate-mail blast the rule exists to prevent, and Gmail refusing a password will not
-fix itself between two page opens. The failure goes on the rule's case instead, where a
-person can see it — `reminder_state` / `reminder_error`.
+**These are requests, not escalations.** The case for a missing acknowledgement opens at
+T-45 and the case for a missing arrival opens at pickup, each a 15-minute grace after the
+request. A busy driver gets ten minutes before anyone is told about it.
 
-A person with no email address on file is not mailed and the booking's stamp is left
-alone, so adding the address later still gets the reminder on the next check.
+This module only builds and sends the mail; `checks` decides when each is due and
+`reminder_log` keeps the record. "Never the same reminder twice" is that record: one row
+per booking and kind, claimed with an INSERT so two overlapping runs send once between
+them. The claim is made before sending and survives a failed send — retrying a broken
+mailer every five minutes is the duplicate blast the rule exists to prevent. The failure is
+recorded, and the case inherits it when it opens, so staff still see it.
+
+A person with no email address on file is not mailed and is not claimed, so adding the
+address later still gets the reminder on the next check.
 """
 from __future__ import annotations
 

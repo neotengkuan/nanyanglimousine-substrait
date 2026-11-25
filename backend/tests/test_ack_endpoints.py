@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -20,8 +20,15 @@ import acks  # noqa: E402
 import cases_ack  # noqa: E402
 import jev  # noqa: E402
 
-PICKUP = datetime(2026, 11, 25, 18, 0)
-NOW = datetime(2026, 11, 25, 17, 0)
+# Relative to the moment the test runs, not a fixed date: a hard-coded pickup stops being
+# "in the future" within hours, and the link-expiry rule then turns every assertion into a
+# 410. These tests are about the page, not about today's date.
+#
+# In the *service* timezone, not the container's. The app compares a pickup against UTC+8
+# wall-clock; a fixture built from `datetime.now()` on a UTC box is eight hours behind and
+# every "future" pickup reads as long past.
+NOW = datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None, microsecond=0)
+PICKUP = NOW + timedelta(hours=1)
 TOKEN = "T" * 43
 
 
@@ -203,7 +210,7 @@ def test_acknowledging_records_the_time(client, monkeypatch, case_store):
     # Nothing acknowledged yet: `acknowledge` returns the time it just recorded.
     _serve(monkeypatch, summary(), acknowledged=(None, None))
     body = client.post(f"/api/ack/{TOKEN}", json={}).json()
-    assert body["acknowledged_at"] == "2026-11-25T17:00:00"
+    assert body["acknowledged_at"] == NOW.strftime("%Y-%m-%dT%H:%M:%S")
     assert body["already"] is False
 
 
@@ -212,7 +219,7 @@ def test_a_second_acknowledgement_reports_already_and_keeps_the_time(client, mon
     _serve(monkeypatch, summary(), acknowledged=(NOW, None))
     body = client.post(f"/api/ack/{TOKEN}", json={}).json()
     assert body["already"] is True
-    assert body["acknowledged_at"] == "2026-11-25T17:00:00"
+    assert body["acknowledged_at"] == NOW.strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def test_acknowledging_after_expiry_writes_nothing(client, monkeypatch, case_store):
@@ -252,7 +259,7 @@ def test_arrival_inside_the_window_is_recorded(client, monkeypatch):
 
     monkeypatch.setattr(acks, "arrive", fake_arrive_impl)
     body = client.post(f"/api/ack/{TOKEN}", json={"action": "arrive"}).json()
-    assert body["arrived_at"] == "2026-11-25T17:40:00"
+    assert body["arrived_at"] == (PICKUP - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def test_a_passenger_link_cannot_confirm_arrival(client, monkeypatch):
@@ -289,7 +296,7 @@ def test_feedback_is_still_triaged_when_jev_is_unavailable(client, monkeypatch, 
     _serve(monkeypatch, summary(), acknowledged=(None, None))
 
     body = client.post(f"/api/ack/{TOKEN}", json={"feedback": "something felt off"}).json()
-    assert body["acknowledged_at"] == "2026-11-25T17:00:00", "the ack is recorded first"
+    assert body["acknowledged_at"] == NOW.strftime("%Y-%m-%dT%H:%M:%S"), "the ack is recorded first"
     (case,) = case_store
     assert (case["light"], case["reason"]) == ("AMBER", "triage unavailable")
 
@@ -333,7 +340,7 @@ def test_a_failure_storing_the_light_never_fails_the_acknowledgement(client, mon
 
     r = client.post(f"/api/ack/{TOKEN}", json={"feedback": "the driver never showed up"})
     assert r.status_code == 200
-    assert r.json()["acknowledged_at"] == "2026-11-25T17:00:00"
+    assert r.json()["acknowledged_at"] == NOW.strftime("%Y-%m-%dT%H:%M:%S")
     assert len(case_store) == 1, "the case was still created"
 
 

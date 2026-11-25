@@ -121,13 +121,22 @@ key, so re-running adds nothing):
 | --- | --- | --- |
 | **no driver assigned** | pickup in the next 60 minutes, no driver on the booking | nothing else matters if nobody is driving, and the reminder has no one to go to |
 | **booking not confirmed** | pickup in the next 60 minutes, driver assigned, status still `pending` | a trip about to run that the office never confirmed |
-| **missing acknowledgement** | pickup in the next 60 minutes, driver's or passenger's acknowledgement missing | nobody has said they have the trip |
-| **no arrival** | pickup in the next 15 minutes, no "I've arrived" from the driver | a separate fact from acknowledging, which is why it is a second button |
+| **missing acknowledgement** | pickup in the next 45 minutes (a 15-minute grace after the request), driver's or passenger's acknowledgement missing | nobody has said they have the trip |
+| **no arrival** | pickup time reached, no "I've arrived" from the driver (a 15-minute grace after the request) | a separate fact from acknowledging, which is why it is a second button |
 
 Only the last two email anyone, and only to people who still owe an action. "No driver"
 has nobody to write to — that is the whole problem — and a pending booking is the office's
 own job, not the customer's. The queue shows each case's booking status, so a
 "no driver" case against a `pending` trip is visible at a glance.
+
+**Asking and escalating are separate events.** The request goes out at T−60 or T−15; the
+case opens a grace period later. A driver who is busy for ten minutes should not put a RED
+case in front of staff, so nothing is flagged between T−60 and T−45 (acknowledgement) or
+between T−15 and pickup (arrival). The two are decided independently — `reminders_due` for
+the request, `rules_for` for the case — and the reminder's outcome is kept in
+`booking_reminders` (one row per booking and kind, which is also the once-only lock) rather
+than on a case that does not exist yet. When the case opens it inherits any recorded
+failure.
 
 **Running it.** Substrait has no cron in the manifest and the app is a single container,
 so there are three triggers, all calling the same check:
@@ -185,10 +194,10 @@ cost someone their acknowledgement; AMBER/RED feedback raises an `ack` case.
 
 Each check rule also emails the people still missing their action:
 
-| When | Who | What |
-| --- | --- | --- |
-| pickup − 60 min | driver and passenger, each their own link | "please acknowledge this pickup" |
-| pickup − 15 min | driver | "please confirm you have arrived" |
+| When | Who | What | Escalates to a case |
+| --- | --- | --- | --- |
+| T−60 min | driver and passenger, each their own link | "please acknowledge this pickup" | T−45 if either is still missing |
+| T−15 min | driver | "please confirm you have arrived" | at pickup if still unconfirmed |
 
 Only the side that is still outstanding is mailed — nobody who has already acknowledged
 gets nagged. A reminder is sent **once**: the booking carries `reminder_ack_sent_at` and

@@ -1,21 +1,23 @@
 """The acknowledgement check: bookings that are about to need a person.
 
-Two independent rules, both evaluated **before pickup only**, and a reminder for each
-rule's people (see `reminders`):
+Two reminders, each with its own **grace period** before a case opens. Asking and
+escalating are separate events, on purpose: a driver who is simply busy for ten minutes
+should not put a RED case in front of staff.
 
-  * `missing-ack`   — pickup is in the next 60 minutes and the driver's or the
-    passenger's acknowledgement is missing. One case per booking, whatever is missing.
-  * `driver-arrival` — pickup is in the next 15 minutes and the driver has not confirmed
-    "arrived at the pickup point". A separate rule about a separate fact (V6, N14): a
-    driver can have accepted the trip and still not be at the kerb.
+  * acknowledgement — the request goes to the driver and the passenger at **T-60**, and a
+    `missing-ack` case opens only if either is still missing at **T-45** (a 15-minute
+    grace).
+  * arrival — the driver's "have you arrived?" goes at **T-15**, and a `driver-arrival`
+    case opens only if they have not pressed by **pickup** (a 15-minute grace).
 
-Each rule also emails the people still missing their action: the acknowledgement reminder
-at T-60 (driver and passenger, each their own link), the arrival reminder at T-15 (driver).
-The booking carries a stamp per kind so the same reminder is never sent twice; the case
-carries the outcome so a failed send is visible to staff.
+Nothing is flagged inside either window: between T-60 and T-45 an unacknowledged trip is
+still just a request, and between T-15 and pickup a driver who has not arrived is still on
+their way. Both can be true of one booking, and should be: after pickup with nobody
+acknowledged and nobody arrived, staff have two separate problems.
 
-Both can fire for one booking, and should: at T-20 the booking is missing acknowledgements
-*and* missing arrival, which are two different problems for staff to chase.
+The reminders themselves are recorded in `booking_reminders` (V12) rather than on the
+case, because a reminder now happens *before* its case exists. When the case does open it
+inherits whatever the reminder's outcome was, so a mail failure is still visible to staff.
 
 Nothing here calls Jev. The light is RED by construction and the reason names the rule, so
 the "triage unavailable" fallback cannot apply.
@@ -34,11 +36,27 @@ import cases
 import chat
 import db
 import notify
+import reminder_log
 import reminders
 
-# The windows, as constants so the boundary tests and the page copy agree.
-ACK_WINDOW = timedelta(minutes=60)
-ARRIVAL_WINDOW = timedelta(minutes=15)
+# When each request goes out.
+ACK_REMINDER_AT = timedelta(minutes=60)     # T-60
+ARRIVAL_REMINDER_AT = timedelta(minutes=15)  # T-15
+
+# When each case may open. The gap between the two is the grace period.
+ACK_GRACE = timedelta(minutes=15)           # case at T-45
+ARRIVAL_GRACE = timedelta(minutes=0)        # case at pickup
+
+# How far ahead the candidate query looks. It has to cover the *earliest* reminder (T-60)
+# and the latest *case* (pickup), because the check drives both.
+ACK_WINDOW = ACK_REMINDER_AT
+# Kept for the arrival rule's own window; the case now opens at pickup, which is inside it.
+ARRIVAL_WINDOW = ARRIVAL_REMINDER_AT
+
+# The acknowledgement case and the reminder that precedes it are keyed separately on
+# purpose: the reminder is claimed at T-60 (booking_reminders), the case is created at
+# T-45 (cases.open_key). A resolved case must not resurrect, and a reminder that was
+# already sent must not be sent again when the case opens.
 
 RULE_MISSING_ACK = "missing-ack"
 RULE_DRIVER_ARRIVAL = "driver-arrival"
@@ -60,33 +78,75 @@ def window(now: datetime | None = None) -> tuple[datetime, datetime]:
 
 
 def rules_for(booking: dict, now: datetime) -> list[str]:
-    """Which rules a booking trips. Pure, so the boundaries are testable to the minute.
+    """Which **cases** a booking opens right now. Pure; testable to the minute.
 
     `booking` carries: pickup_at, driver_acked_at, passenger_acked_at, driver_arrived_at,
-    status. Times may be None; `pickup_at` must be a naive datetime.
+    driver_name, status. Times may be None; `pickup_at` must be a naive datetime.
+
+    Deliberately says nothing about reminders: those are decided by `reminders_due`, and
+    they happen earlier. A booking can be due a reminder and not yet due a case — that is
+    the grace period, and it must not be flagged.
     """
     if booking.get("status") in _STATUSES_TO_SKIP:
         return []
     pickup_at = booking["pickup_at"]
-    if pickup_at < now or pickup_at >= now + ACK_WINDOW:
-        # Not ahead of us, or not close enough: neither rule applies.
+    if pickup_at <= now:
+        # At or after pickup the pre-pickup rules are moot, and the arrival case is what
+        # applies: it opens *at* pickup, not a minute afterwards.
+        return _rules_at_or_after_pickup(booking, now)
+    if pickup_at >= now + ACK_REMINDER_AT:
+        # Not close enough for anything yet.
         return []
 
     fired: list[str] = []
-    if not (booking.get("driver_name") or "").strip():
-        # Nothing else matters if nobody is driving: the reminder has no one to go to and
-        # the trip cannot happen. Raised on its own, not alongside the acknowledgement
-        # rule, because acknowledging a trip with no driver is not the problem to chase.
-        fired.append(RULE_NO_DRIVER)
-    elif booking.get("status") == "pending":
-        # Assigned but never confirmed. Also on its own: an unconfirmed trip is the thing
-        # to fix, and its acknowledgements are a consequence of that, not a second job.
-        fired.append(RULE_NOT_CONFIRMED)
-    elif booking.get("driver_acked_at") is None or booking.get("passenger_acked_at") is None:
-        fired.append(RULE_MISSING_ACK)
-    if pickup_at < now + ARRIVAL_WINDOW and booking.get("driver_arrived_at") is None:
-        fired.append(RULE_DRIVER_ARRIVAL)
+    # The acknowledgement case waits out its grace: only from T-45.
+    if pickup_at - now <= ACK_REMINDER_AT - ACK_GRACE:
+        if not (booking.get("driver_name") or "").strip():
+            # Nothing else matters if nobody is driving: the reminder has no one to go to
+            # and the trip cannot happen. On its own, not beside the acknowledgement rule,
+            # because acknowledging a trip with no driver is not the problem to chase.
+            fired.append(RULE_NO_DRIVER)
+        elif booking.get("status") == "pending":
+            # Assigned but never confirmed. Also on its own: an unconfirmed trip is the
+            # thing to fix, and its acknowledgements are a consequence of that.
+            fired.append(RULE_NOT_CONFIRMED)
+        elif (booking.get("driver_acked_at") is None
+              or booking.get("passenger_acked_at") is None):
+            fired.append(RULE_MISSING_ACK)
     return fired
+
+
+def _rules_at_or_after_pickup(booking: dict, now: datetime) -> list[str]:
+    """The arrival case, which opens at pickup and not a minute before."""
+    if booking.get("driver_arrived_at") is None:
+        return [RULE_DRIVER_ARRIVAL]
+    return []
+
+
+def reminders_due(booking: dict, now: datetime) -> list[str]:
+    """Which **reminders** are due right now, independent of when their case opens.
+
+    Pure. The acknowledgement request goes at T-60 and the arrival request at T-15; the
+    grace period is a property of the case, not of the request. Keeping the two decisions
+    apart is what lets the request be sent early and the escalation wait.
+    """
+    if booking.get("status") in _STATUSES_TO_SKIP:
+        return []
+    pickup_at = booking["pickup_at"]
+    if pickup_at < now:
+        return []
+    until = pickup_at - now
+
+    due: list[str] = []
+    # T-60: ask both roles whose acknowledgement is still missing.
+    if until <= ACK_REMINDER_AT:
+        if (booking.get("driver_acked_at") is None
+                or booking.get("passenger_acked_at") is None):
+            due.append(RULE_MISSING_ACK)
+    # T-15: ask the driver about arrival.
+    if until <= ARRIVAL_REMINDER_AT and booking.get("driver_arrived_at") is None:
+        due.append(RULE_DRIVER_ARRIVAL)
+    return due
 
 
 def reason_for(rule: str, booking: dict, now: datetime) -> str:
@@ -141,114 +201,37 @@ async def candidates(now: datetime) -> list[dict]:
     )
 
 
-# One rule, one reminder, one stamp. The rule names and the reminder kinds differ on
-# purpose: `driver-arrival` is what is wrong, `arrival` is what is sent.
+# One rule, one reminder kind. The rule names and the kinds differ on purpose:
+# `driver-arrival` is what is wrong, `arrival` is what is sent.
 RULE_REMINDER = {
-    RULE_MISSING_ACK: (reminders.KIND_ACK, "reminder_ack_sent_at"),
-    RULE_DRIVER_ARRIVAL: (reminders.KIND_ARRIVAL, "reminder_arrival_sent_at"),
+    RULE_MISSING_ACK: reminders.KIND_ACK,
+    RULE_DRIVER_ARRIVAL: reminders.KIND_ARRIVAL,
 }
-
-# Rules that raise a case for staff but never email anybody. "No driver" has nobody to
-# write to (that is the whole problem), and a pending booking is the office's own business
-# — the customer asking them to confirm it is the wrong direction.
-NO_REMINDER_RULES = (RULE_NO_DRIVER, RULE_NOT_CONFIRMED)
-
-# Claiming a reminder is a conditional UPDATE, not a read-then-write: two runs that
-# overlap (an EventBridge retry landing on the same minute as a manual "Run check now")
-# both read "not stamped" and both send if the check and the write are separate. The
-# `WHERE ... IS NULL` makes the row itself the lock — MySQL reports how many rows it
-# changed, and only the caller that changed one may send.
-STAMP_SQL = {
-    "reminder_ack_sent_at": (
-        "UPDATE bookings SET reminder_ack_sent_at = %s "
-        "WHERE id = %s AND reminder_ack_sent_at IS NULL"
-    ),
-    "reminder_arrival_sent_at": (
-        "UPDATE bookings SET reminder_arrival_sent_at = %s "
-        "WHERE id = %s AND reminder_arrival_sent_at IS NULL"
-    ),
-}
-
-
-async def _claim_reminder(booking_id: int, column: str, at: datetime) -> bool:
-    """Take the right to send this reminder. True for exactly one caller.
-
-    Returns False when another run has already claimed it — which is the normal outcome of
-    a retry, not an error.
-    """
-    affected = await db.execute(STAMP_SQL[column], (at, booking_id))
-    return affected == 1
-
-
-async def _remind(booking: dict, rule: str, case_id: int | None, moment: datetime,
-                  base_url: str | None, stamp_column: str) -> bool:
-    """Send the rule's reminder once. Returns True when an email was actually attempted.
-
-    The stamp is written **before** sending, and written even when the send fails: a
-    stamp is what stops the next five-minute check from trying again, and a broken Gmail
-    login does not heal in five minutes. The failure goes on the case instead.
-    """
-    kind = RULE_REMINDER[rule][0]
-    if booking.get(stamp_column) is not None:
-        return False
-    wanted = reminders.recipients_wanted(booking, kind)
-    if not wanted:
-        # Everyone this reminder concerns has already done their bit.
-        return False
-    if not any((address or "").strip() for _role, address in wanted):
-        # Nobody has an address on file, so there is nothing to send. Leave the stamp
-        # alone: adding the address later must still get the reminder.
-        return False
-    if not base_url:
-        # No way to build a usable link; saying so on the case is better than mailing one
-        # that goes nowhere, and the stamp stays clear so it can be sent later.
-        if case_id is not None:
-            await _record_reminder(case_id, "failed", "no base URL to build the link")
-        return False
-
-    claimed = await _claim_reminder(int(booking["booking_id"]), stamp_column, moment)
-    if not claimed:
-        # Another run got there first between our read and this write. Sending now would
-        # be the duplicate the stamp exists to prevent.
-        return False
-    outcome = await reminders.send(booking, kind, base_url)
-
-    if case_id is not None and outcome.attempted:
-        if outcome.failed:
-            await _record_reminder(case_id, "failed", outcome.error)
-        elif outcome.skipped:
-            await _record_reminder(
-                case_id, "sent",
-                "not mailed (no address): " + ", ".join(outcome.skipped),
-            )
-        else:
-            await _record_reminder(case_id, "sent", None)
-    return bool(outcome.attempted)
-
-
-async def _record_reminder(case_id: int, state: str, error: str | None) -> None:
-    try:
-        await cases.set_reminder(case_id, state, error)
-    except Exception:          # noqa: BLE001 — recording must never break the check
-        log.warning("could not record reminder state for case %s", case_id, exc_info=True)
-
 
 async def run(now: datetime | None = None, base_url: str | None = None) -> dict:
-    """Run both rules once. Returns {'created': n, 'reminded': n, 'ran_at': iso}.
+    """Run the check once. Returns {'created': n, 'reminded': n, 'ran_at': iso}.
 
-    Dedupe of the *case* is the case table's job: each rule's case carries
-    `check:<booking_id>:<rule>` as its `open_key`, so re-running — or two tabs both
-    polling — adds nothing while the row exists, open or resolved.
+    Two independent passes over the same candidate rows, because they answer different
+    questions and happen at different times:
 
-    Dedupe of the *reminder* is the booking's stamp, which is separate on purpose: a
-    resolved case must not resurrect, but a reminder that could not be sent (no address
-    yet) should still go out once one is added.
+      * `reminders_due` — is it time to *ask* (T-60, T-15)?
+      * `rules_for`     — is it time to *escalate* (T-45, pickup)?
+
+    Dedupe of the case is the case table's unique `open_key`, so re-running — or two tabs
+    polling, or a scheduler retry — adds nothing while the row exists. Dedupe of the
+    reminder is the primary key of `booking_reminders`, claimed with an INSERT, so two
+    overlapping runs send once between them.
     """
     moment = now or chat.service_now()
     rows = await candidates(moment)
 
-    created = 0
     reminded = 0
+    for booking in rows:
+        for rule in reminders_due(booking, moment):
+            if await _remind(booking, rule, moment, base_url):
+                reminded += 1
+
+    created = 0
     for booking in rows:
         for rule in rules_for(booking, moment):
             case_id = await cases.create_case(
@@ -260,26 +243,62 @@ async def run(now: datetime | None = None, base_url: str | None = None) -> dict:
                 booking_status=booking.get("status"),
                 open_key=f"check:{booking['booking_id']}:{rule}",
             )
-            if case_id is not None:
-                created += 1
-                await notify.notify_red(await cases.get_case(case_id))
-
-            # The case may already exist from an earlier run; its id is what the reminder
-            # outcome is recorded on either way.
-            target = case_id
-            if target is None:
-                existing = await cases.get_case_by_open_key(
-                    f"check:{booking['booking_id']}:{rule}"
-                )
-                target = existing["id"] if existing else None
-
-            if rule in NO_REMINDER_RULES:
+            if case_id is None:
                 continue
-            if await _remind(booking, rule, target, moment, base_url,
-                             RULE_REMINDER[rule][1]):
-                reminded += 1
+            created += 1
+            case = await cases.get_case(case_id)
+            # A reminder sent before this case existed still has to show its outcome, so
+            # the case inherits any recorded failure rather than starting blank.
+            inherited = await reminder_log.latest_error(int(booking["booking_id"]))
+            if inherited is not None:
+                await cases.set_reminder(case_id, inherited[0], inherited[1])
+            await notify.notify_red(case)
+
     return {
         "created": created,
         "reminded": reminded,
         "ran_at": moment.strftime("%Y-%m-%dT%H:%M:%S"),
     }
+
+
+async def _remind(booking: dict, rule: str, moment: datetime,
+                  base_url: str | None) -> bool:
+    """Send the rule's reminder once, if anyone still needs it.
+
+    The claim is made before sending and survives a failed send: a broken mailer does not
+    heal in five minutes, and retrying it every run is the duplicate blast the once-only
+    rule exists to prevent. The failure is recorded instead, and travels onto the case when
+    it opens.
+    """
+    kind = RULE_REMINDER[rule]
+    wanted = reminders.recipients_wanted(booking, kind)
+    if not wanted:
+        # Everyone this reminder concerns has already done their bit.
+        return False
+    if not any((address or "").strip() for _role, address in wanted):
+        # Nobody has an address on file, so there is nothing to send. No claim either:
+        # adding the address later must still get the reminder.
+        return False
+    if not base_url:
+        # No way to build a usable link. No claim, so it can still go later.
+        await reminder_log.record(int(booking["booking_id"]), kind,
+                                  reminder_log.STATE_FAILED,
+                                  "no base URL to build the link")
+        return False
+
+    booking_id = int(booking["booking_id"])
+    if not await reminder_log.claim(booking_id, kind, moment):
+        # Another run got there first. Not an error — the normal outcome of a retry.
+        return False
+
+    outcome = await reminders.send(booking, kind, base_url)
+    if outcome.failed:
+        await reminder_log.record(booking_id, kind, reminder_log.STATE_FAILED, outcome.error)
+    elif outcome.skipped:
+        await reminder_log.record(
+            booking_id, kind, reminder_log.STATE_SENT,
+            "not mailed (no address): " + ", ".join(outcome.skipped),
+        )
+    else:
+        await reminder_log.record(booking_id, kind, reminder_log.STATE_SENT, None)
+    return bool(outcome.attempted)
