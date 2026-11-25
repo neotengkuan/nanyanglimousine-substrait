@@ -38,7 +38,9 @@ import checks
 import db
 import knowledge
 import pricing
+import triage
 import whatsapp
+from starlette.concurrency import run_in_threadpool
 
 
 @asynccontextmanager
@@ -346,6 +348,19 @@ class CaseList(BaseModel):
 
 class CaseStatusUpdate(BaseModel):
     status: str
+
+
+class NewCaseIn(BaseModel):
+    """A case a staff member logs by hand.
+
+    Only the three channels staff actually transcribe: `chat`, `ack` and `check` are set
+    by the system, and letting a form claim them would put made-up rows in the same queue
+    as triaged ones with no way to tell them apart.
+    """
+
+    origin: str = Field(pattern="^(whatsapp|email|phone)$")
+    contact: str = Field(min_length=1, max_length=254)
+    message: str = Field(min_length=1, max_length=4000)
 
 
 class CheckResult(BaseModel):
@@ -1256,6 +1271,43 @@ async def admin_run_check():
         raise HTTPException(status_code=503, detail="The check could not run just now.") from exc
     _last_check_at = _now_local()
     return result
+
+
+async def _manual_case(body: NewCaseIn) -> CaseOut:
+    """Triage a hand-logged contact and save it, the same way everything else is saved.
+
+    Unavailable triage is saved here (DL6): a person typed this in and asked for it to be
+    looked at, so the honest outcome is an AMBER "triage unavailable" case, not silence.
+    """
+    result = await run_in_threadpool(triage.triage, body.message, timeout=triage.BROWSER_TIMEOUT)
+    case_id = await cases.create_case(
+        origin=body.origin,
+        contact=body.contact.strip(),
+        message=body.message.strip(),
+        intent=result.intent,
+        urgency=result.urgency,
+        mood=result.mood,
+        send_now=result.send_now,
+        light=result.light,
+        reason=result.reason,
+    )
+    if case_id is None:
+        # create_case only returns None for a duplicate open_key, and a manual case has
+        # none — so this is a bug, not a dedupe, and saying so is better than a 500.
+        raise HTTPException(status_code=503, detail="The case could not be saved.")
+    created = await cases.get_case(case_id)
+    return CaseOut(**created)
+
+
+@app.post(
+    "/api/admin/cases",
+    response_model=CaseOut,
+    status_code=201,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_create_case(body: NewCaseIn):
+    _require_db()
+    return await _manual_case(body)
 
 
 @app.get(

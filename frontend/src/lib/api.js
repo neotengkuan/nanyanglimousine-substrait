@@ -90,6 +90,8 @@ export const api = {
   adminRunCheck: (passcode) => request("/admin/cases/check", { method: "POST", passcode }),
   adminCaseWhatsApp: (passcode, caseId) =>
     request(`/admin/cases/${caseId}/whatsapp`, { passcode }),
+  adminCreateCase: (passcode, payload) =>
+    request("/admin/cases", { method: "POST", body: payload, passcode }),
 
   // Public acknowledgement page — the token is the credential.
   ackGet: (token) => request(`/ack/${encodeURIComponent(token)}`),

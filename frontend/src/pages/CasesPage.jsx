@@ -5,6 +5,7 @@ import { Notice, Spinner, EmptyState } from "../components/ui.jsx";
 import { RefreshIcon } from "../components/Icons.jsx";
 import {
   CASE_STATUS_META,
+  MANUAL_ORIGINS,
   lightMeta,
   originLabel,
   whenLabel,
@@ -103,6 +104,103 @@ function WhatsAppButton({ item, passcode, onAuthError }) {
         <span className="mt-1 text-[11px] text-bone-500">{problem}</span>
       )}
     </span>
+  );
+}
+
+// Staff log a contact they took by WhatsApp, email or phone. The system origins (chat,
+// ack, check) are not offered, and the server rejects them too — a hand-made case must
+// stay distinguishable from a triaged one.
+function NewCaseForm({ passcode, onCreated, onAuthError }) {
+  const [open, setOpen] = useState(false);
+  const [origin, setOrigin] = useState("whatsapp");
+  const [contact, setContact] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNote("");
+    try {
+      const created = await api.adminCreateCase(passcode, {
+        origin,
+        contact: contact.trim(),
+        message: message.trim(),
+      });
+      onCreated(created);
+      setContact("");
+      setMessage("");
+      setNote(
+        created.reason === "triage unavailable"
+          ? "Saved, but triage was unavailable — it is queued as AMBER."
+          : `Saved as ${created.light}.`
+      );
+    } catch (err) {
+      if (err.status === 401) onAuthError();
+      else setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-4 rounded-xl border border-ink-700 bg-ink-900/60">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium text-bone-200"
+      >
+        New case
+        <span className="text-xs text-bone-500">{open ? "Hide" : "Log a contact"}</span>
+      </button>
+      {open && (
+        <form onSubmit={submit} className="space-y-3 border-t border-ink-700/70 px-4 py-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label htmlFor="nc-origin" className="label">Origin</label>
+              <select id="nc-origin" className="field" value={origin} onChange={(e) => setOrigin(e.target.value)}>
+                {MANUAL_ORIGINS.map((o) => (
+                  <option key={o} value={o}>{originLabel(o)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="nc-contact" className="label">Contact</label>
+              <input
+                id="nc-contact"
+                className="field"
+                required
+                maxLength={254}
+                placeholder="Phone number, email or name"
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="nc-message" className="label">Message</label>
+            <textarea
+              id="nc-message"
+              rows={3}
+              required
+              maxLength={4000}
+              className="field"
+              placeholder="What did they say?"
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+            />
+          </div>
+          {error && <Notice kind="error">{error}</Notice>}
+          {note && <Notice kind="success">{note}</Notice>}
+          <button type="submit" disabled={busy || !contact.trim() || !message.trim()} className="btn-gold">
+            {busy ? <Spinner className="h-4 w-4" /> : "Save case"}
+          </button>
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -339,6 +437,17 @@ export default function CasesPage() {
           </Notice>
         </div>
       )}
+
+      <NewCaseForm
+        passcode={passcode}
+        onCreated={() => {
+          // Reload rather than prepend. Where a new case belongs depends on its light, and
+          // that ordering is the server's promise: a GREEN case prepended locally would sit
+          // above a RED one and quietly break the queue's only rule.
+          load(passcode, tab);
+        }}
+        onAuthError={onAuthError}
+      />
 
       <div className="no-scrollbar mt-6 flex gap-1 overflow-x-auto rounded-xl border border-ink-700 bg-ink-900/60 p-1">
         {TABS.map((t) => (

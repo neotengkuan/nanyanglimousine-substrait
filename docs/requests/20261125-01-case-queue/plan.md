@@ -278,7 +278,7 @@ Conventions used throughout:
 
 ## 6. New case form
 
-- [ ] **6.1 `POST /api/admin/cases`.** Body `{origin, contact, message}`; origin must be
+- [x] **6.1 `POST /api/admin/cases`.** Body `{origin, contact, message}`; origin must be
   one of `whatsapp`/`email`/`phone` (422 otherwise — `chat`/`ack`/`check` are
   system-only, N10); contact 1–254 chars; message 1–4000. Triages with the same adapter
   (`draft=False`, `previous=None`, `timeout=8`) and saves — including the AMBER
@@ -286,7 +286,7 @@ Conventions used throughout:
   Test: each of the three origins works; `chat`/`ack`/`check` are rejected; a fake RED
   triage stores RED; an unconfigured key stores AMBER `triage unavailable`; a 2000-char
   message is accepted; missing fields are 422; the endpoint requires the passcode.
-- [ ] **6.2 Frontend form.** Collapsible "New case" panel on `/admin/cases` with origin
+- [x] **6.2 Frontend form.** Collapsible "New case" panel on `/admin/cases` with origin
   select, contact, message, Save; on success prepend the case to the list and reset.
   A saved case whose reason is `triage unavailable` shows a one-line note in the panel
   ("Saved, but triage was unavailable — it is queued as AMBER"), so staff know the light
