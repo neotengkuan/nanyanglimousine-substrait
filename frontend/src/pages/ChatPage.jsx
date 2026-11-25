@@ -11,6 +11,17 @@ const GREETING = {
     "Hello! I can help you choose a service and book a car. Where would you like to be picked up, and roughly when?",
 };
 
+// A fresh id per conversation, so a case the server raises can point back at the chat it
+// came from. Not persisted: reloading the page is a new conversation (and a new id).
+function newConversationId() {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    // Older browsers without crypto.randomUUID still work; the id is a handle, not a key.
+    return "c-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  }
+}
+
 // The transcript lives in component state and is sent in full with every turn — the
 // server keeps no session. Nothing is stored in the browser.
 export default function ChatPage({ navigate, company }) {
@@ -22,6 +33,7 @@ export default function ChatPage({ navigate, company }) {
   const [status, setStatus] = useState(null);
   const [booking, setBooking] = useState(null);
   const [remembered, setRemembered] = useState(false);
+  const [conversationId, setConversationId] = useState(newConversationId);
   const endRef = useRef(null);
 
   useEffect(() => {
@@ -45,7 +57,7 @@ export default function ChatPage({ navigate, company }) {
 
     try {
       // The full transcript goes up, not just the latest line.
-      const res = await api.chat(next, phone.trim() || undefined);
+      const res = await api.chat(next, phone.trim() || undefined, conversationId);
       setMessages([...next, { role: "assistant", content: res.reply }]);
       if (res.booking) setBooking(res.booking);
       if (res.remembered) setRemembered(true);
@@ -65,6 +77,9 @@ export default function ChatPage({ navigate, company }) {
     setRemembered(false);
     setError("");
     setInput("");
+    // A new conversation gets a new id: a case from the old one must not keep pointing at
+    // a transcript the customer has discarded.
+    setConversationId(newConversationId());
   };
 
   const disabled = status?.configured === false;

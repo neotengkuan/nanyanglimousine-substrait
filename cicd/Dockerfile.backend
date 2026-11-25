@@ -31,5 +31,9 @@ COPY backend/ .
 # backend/knowledge.py looks for them next to itself first — so they must land in /app.
 # The app refuses to start without them rather than quoting invented prices.
 COPY knowledge.json transport-enforcement.json ./
+# The Jev traffic-light script is the ONE copy of the triage rules: the case queue imports
+# it (backend/jev.py) rather than restating the questions or thresholds. It lands beside
+# main.py in /app, and jev.py looks for it there and at ../scripts/ locally.
+COPY scripts/limo_jev.py ./
 EXPOSE 8000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -206,10 +206,16 @@ def ask_jev(
     message: str,
     previous_assistant_message: str | None = None,
     booking_draft_complete: bool = False,
+    timeout: float = 60.0,
 ) -> dict[str, Answer]:
-    """Send one message and its four questions. Returns {name: Answer}."""
+    """Send one message and its four questions. Returns {name: Answer}.
+
+    `timeout` is per attempt, not for the whole call: `_post` retries once, so the caller
+    should expect up to 2 * timeout + 1.5 s. A server answering a browser request wants a
+    much smaller number than the CLI's default.
+    """
     state = build_state(message, previous_assistant_message, booking_draft_complete)
-    raw = _post({"model": MODEL, "state": state, "questions": QUESTIONS}, key)
+    raw = _post({"model": MODEL, "state": state, "questions": QUESTIONS}, key, timeout=timeout)
     answers = raw.get("answers")
     if not isinstance(answers, dict):
         raise JevError(f"no answers in Jev response: {json.dumps(raw)[:300]}")
