@@ -50,7 +50,19 @@ def stored(monkeypatch):
             calls.append(kwargs)
             return len(calls)
 
+    async def fake_get(case_id):
+        # The record path reads the case back to hand it to the notifier.
+        with lock:
+            row = next((c for i, c in enumerate(calls, 1) if i == case_id), {})
+        return {"id": case_id, "origin": "chat", **row}
+
+    # The owner email is not under test here; it must simply not reach the network.
+    async def no_email(case):
+        return None
+
     monkeypatch.setattr(cases_chat.cases, "create_case", fake_create)
+    monkeypatch.setattr(cases_chat.cases, "get_case", fake_get)
+    monkeypatch.setattr(cases_chat.notify, "notify_red", no_email)
     return calls
 
 

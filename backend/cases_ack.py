@@ -10,6 +10,7 @@ import hashlib
 import logging
 
 import cases
+import notify
 import triage
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,8 @@ async def record_feedback(
             reason=result.reason,
             open_key=open_key(booking_id, role, text),
         )
+        if case_id is not None:
+            await notify.notify_red(await cases.get_case(case_id))
         return case_id
     except Exception:          # noqa: BLE001 — the ack is recorded; a case is best effort
         log.warning("ack feedback triage failed; the acknowledgement was recorded", exc_info=True)

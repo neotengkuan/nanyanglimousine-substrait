@@ -1,7 +1,8 @@
 # Nanyang Limousine
 
 Booking and dispatch for a chauffeured car service in Singapore. See `CLAUDE.md`
-for the deployment contract; this file covers the triage script.
+for the deployment contract; this file covers the triage script and the staff case
+queue.
 
 ## `scripts/limo_jev.py` — customer message triage
 
@@ -59,3 +60,84 @@ python3 scripts/limo_jev.py --message "发送" --draft    # one message, draft r
 
 All question wording and thresholds sit at the top of `scripts/limo_jev.py` for
 review.
+## The staff case queue (`/admin/cases`)
+
+One page for everything that needs a person, RED first. Behind the same
+`ADMIN_PASSCODE` as the dispatch board (unlocking one unlocks the other).
+
+### What creates a case
+
+| Origin | Created when | Stored if triage is unavailable? |
+| --- | --- | --- |
+| `chat` | a `/chat` message triages AMBER or RED | **no** — nothing is stored |
+| `ack` | feedback on an acknowledgement link triages AMBER or RED | yes, as AMBER |
+| `check` | a booking is about to need a person (below) | n/a — never calls Jev |
+| `whatsapp` / `email` / `phone` | staff logs it with "New case" | yes, as AMBER |
+
+Chat triage runs **after** the reply is built and in a threadpool: it changes neither the
+reply nor its latency. The Jev call is blocking (`urllib`), so it must never run on the
+event loop — `tests/test_chat_latency.py` starts a real server to prove it doesn't.
+
+An **unavailable triage** (no `TYPESAFE_API_KEY`, or a failed call) is the reason for that
+split. Chat stores nothing, because a message nobody could judge is not evidence that a
+person is needed and a queue full of guesses is worse than an empty one. A case someone
+typed in, or feedback left on a link, *is* a request to be looked at, so it is kept as
+AMBER with the reason `triage unavailable`. With no key at all, every message is chat-only
+and the queue stays empty; the page says so.
+
+### The acknowledgement check
+
+Two rules, both **before pickup**, both one RED case per booking and rule (deduped by a
+unique key, so re-running adds nothing):
+
+* **missing acknowledgement** — pickup in the next 60 minutes and the driver's or the
+  passenger's acknowledgement is missing.
+* **no arrival** — pickup in the next 15 minutes and the driver has not pressed "I've
+  arrived at the pickup point". This is a *separate* fact from acknowledging the trip,
+  which is why it is a second button and a second check.
+
+**Substrait has no scheduler.** There is no cron in the manifest and the app is a single
+container, so the check runs when `/admin/cases` is opened, every 5 minutes **while that
+page stays open**, and when staff press **Run check now**. With the page closed, nothing
+runs — an at-risk booking on an unattended night waits until somebody opens the queue.
+The page says this; please do not describe it as a 5-minute cron. The same pass deletes
+resolved cases older than 90 days.
+
+To add a real cadence, the honest options are an external trigger hitting
+`POST /api/admin/cases/check` with the passcode, or a worker — neither is in this build.
+
+### Acknowledgement links
+
+Every booking has two links, one for the driver and one for the passenger, with a 32-byte
+random token. They are minted lazily the first time anyone asks (the dispatch board's
+"Acknowledgement links" disclosure, a case's WhatsApp button, or the links endpoint), so
+booking creation is untouched.
+
+The page at `/ack/<token>` shows **only that booking** — reference, pickup, places,
+vehicle, flight — and never the customer's name, email or phone. The token is the whole
+credential; the link expires 2 hours after pickup.
+
+The driver's page also offers **"I've arrived at the pickup point"**, from 30 minutes
+before pickup (the API refuses earlier, so arrival cannot be claimed a day ahead and the
+15-minute rule cannot be silenced).
+
+Feedback is triaged **after** the acknowledgement is recorded, so a slow Jev can never
+cost someone their acknowledgement; AMBER/RED feedback raises an `ack` case.
+
+### WhatsApp driver
+
+Cases with a booking show a **WhatsApp driver** button. It opens `wa.me` with the
+reference, pickup time and place and the driver's acknowledgement link already in the
+message box — **staff press Send**. The app never messages anyone. The number comes from
+the `driver_phone` column, editable on the dispatch board next to the driver's name; a
+booking without one shows what is missing instead of a dead button.
+
+### Environment variables
+
+| Name | Needed for |
+| --- | --- |
+| `TYPESAFE_API_KEY` | triage (chat, ack feedback, New case). Empty ⇒ see above. |
+| `OWNER_EMAIL` + `GMAIL_APP_PASSWORD` | optional: email the owner on a RED case. Gmail **App Password**, not the account password. Both empty ⇒ no email, case marked "not configured". A failed send is shown on the case. |
+| `APP_BASE_URL` | optional: the origin used in links handed out. Defaults to the request's host, which the ingress sets. |
+
+Secrets are read from the environment only; none is ever in the repo or the browser.

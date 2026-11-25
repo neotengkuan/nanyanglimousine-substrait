@@ -296,10 +296,10 @@ Conventions used throughout:
 
 ## 7. Email to the owner on RED (stretch — only if 1–6 pass)
 
-- [ ] **7.1 Migration `V8__case_notify.sql`.** `ALTER TABLE cases ADD COLUMN
+- [x] **7.1 Migration `V8__case_notify.sql`.** `ALTER TABLE cases ADD COLUMN
   notify_state VARCHAR(20) NULL;` and a second statement `ALTER TABLE cases ADD COLUMN
   notify_error VARCHAR(300) NULL;`.
-- [ ] **7.2 `cases.notify_red(case)`.** Single place where a RED case is created calls a
+- [x] **7.2 `cases.notify_red(case)`.** Single place where a RED case is created calls a
   background notifier. With `OWNER_EMAIL` and `GMAIL_APP_PASSWORD` both set, sends a
   plain-text email via `smtplib.SMTP_SSL("smtp.gmail.com", 465)` (10 s timeout) with
   `from` = `OWNER_EMAIL`; then sets `notify_state='sent'`. On no config → `'skipped'`.
@@ -310,10 +310,10 @@ Conventions used throughout:
   no connection attempted, `'skipped'`; a raising SMTP **whose message embeds the app
   password** → case still exists, `'failed'`, error stored and the password absent from
   it; the HTTP create paths still return 200/201 in every case.
-- [ ] **7.3 Frontend.** Show `notify_state` on the case row only when it is not `sent`
+- [x] **7.3 Frontend.** Show `notify_state` on the case row only when it is not `sent`
   ("Owner email failed: …" / "not configured") so a silent failure is visible.
   Test: build; scripted browser check of the failed and skipped states.
-- [ ] **7.4 `.env.example`.** Add `OWNER_EMAIL=` `# secret` and `GMAIL_APP_PASSWORD=`
+- [x] **7.4 `.env.example`.** Add `OWNER_EMAIL=` `# secret` and `GMAIL_APP_PASSWORD=`
   `# secret` at the end, with a comment that both are needed and that a Gmail App
   Password (not the account password) is required.
   Test: a parser test asserts every `NAME=` line without trailing space is unique and that
@@ -321,7 +321,7 @@ Conventions used throughout:
 
 ## 8. Wrap-up
 
-- [ ] **8.1 Docs.** README section for the case queue (origins, lights, check cadence and
+- [x] **8.1 Docs.** README section for the case queue (origins, lights, check cadence and
   its limits, ack links, the three env vars); mention in `CLAUDE.md` only if a contract
   fact changed (the `scripts/` copy into the image is one).
 - [ ] **8.2 Full suite + build + deploy check.** `pytest` (old 49 + new), `npm run

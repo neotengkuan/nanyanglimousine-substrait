@@ -56,7 +56,8 @@ ORDER BY CASE light WHEN 'RED' THEN 0 WHEN 'AMBER' THEN 1 ELSE 2 END,
 
 _COLUMNS = (
     "id, origin, contact, message, booking_reference, conversation_id, intent, "
-    "urgency, mood, send_now, light, reason, status, resolved_at, created_at, updated_at"
+    "urgency, mood, send_now, light, reason, status, resolved_at, created_at, updated_at, "
+    "notify_state, notify_error"
 )
 
 
@@ -189,6 +190,14 @@ async def set_status(case_id: int, status: str) -> dict | None:
             (status, case_id),
         )
     return await get_case(case_id)
+
+
+async def set_notify(case_id: int, state: str, error: str | None) -> None:
+    """Record what happened to the owner email for one case."""
+    await db.execute(
+        "UPDATE cases SET notify_state = %s, notify_error = %s WHERE id = %s",
+        (state, error, case_id),
+    )
 
 
 async def prune_resolved(days: int = RETENTION_DAYS) -> int:

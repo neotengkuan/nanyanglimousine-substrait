@@ -25,6 +25,7 @@ from datetime import datetime, timedelta
 import cases
 import chat
 import db
+import notify
 
 # The windows, as constants so the boundary tests and the page copy agree.
 ACK_WINDOW = timedelta(minutes=60)
@@ -128,4 +129,5 @@ async def run(now: datetime | None = None) -> dict:
             )
             if case_id is not None:
                 created += 1
+                await notify.notify_red(await cases.get_case(case_id))
     return {"created": created, "ran_at": moment.strftime("%Y-%m-%dT%H:%M:%S")}

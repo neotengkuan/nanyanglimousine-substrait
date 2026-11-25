@@ -255,6 +255,13 @@ function CaseRow({ item, passcode, onChanged, onAuthError }) {
           {item.intent || "—"} · {jevNumbers(item)}
         </span>
       </p>
+      {item.notify_state && item.notify_state !== "sent" && (
+        <p className="mt-1 text-xs text-rose-300" title={item.notify_error || undefined}>
+          {item.notify_state === "failed"
+            ? `Owner email failed: ${item.notify_error || "unknown error"}`
+            : "Owner email not configured"}
+        </p>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-ink-700/60 pt-3">
         <StatusSelect value={item.status} onChange={change} disabled={busy} />

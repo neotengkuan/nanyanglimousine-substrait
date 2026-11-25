@@ -37,6 +37,7 @@ import chat
 import checks
 import db
 import knowledge
+import notify
 import pricing
 import triage
 import whatsapp
@@ -335,6 +336,9 @@ class CaseOut(BaseModel):
     resolved_at: str | None
     created_at: str
     updated_at: str
+    # NULL when the owner email does not apply; 'sent' / 'skipped' / 'failed' otherwise.
+    notify_state: str | None = None
+    notify_error: str | None = None
 
 
 class CaseList(BaseModel):
@@ -1296,6 +1300,7 @@ async def _manual_case(body: NewCaseIn) -> CaseOut:
         # none — so this is a bug, not a dedupe, and saying so is better than a 500.
         raise HTTPException(status_code=503, detail="The case could not be saved.")
     created = await cases.get_case(case_id)
+    await notify.notify_red(created)
     return CaseOut(**created)
 
 

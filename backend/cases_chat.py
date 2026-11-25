@@ -21,6 +21,7 @@ import logging
 from starlette.concurrency import run_in_threadpool
 
 import cases
+import notify
 import triage
 
 log = logging.getLogger(__name__)
@@ -73,7 +74,7 @@ async def record(
         )
         if not should_store(result):
             return None
-        return await cases.create_case(
+        case_id = await cases.create_case(
             origin=ORIGIN,
             contact=(phone or "").strip() or None,
             message=message,
@@ -87,6 +88,10 @@ async def record(
             reason=result.reason,
             open_key=open_key(conversation_id, message),
         )
+        if case_id is not None:
+            # Already in a background task, so this waits on nobody's request.
+            await notify.notify_red(await cases.get_case(case_id))
+        return case_id
     except Exception:          # noqa: BLE001 — a background task must not raise
         log.warning("chat triage failed for a message; nothing stored", exc_info=True)
         return None

@@ -107,7 +107,16 @@ def written(monkeypatch):
         calls.append(kwargs)
         return len(calls)
 
+    async def fake_get(case_id):
+        return {"id": case_id, "light": "RED", "origin": "check",
+                "booking_reference": calls[case_id - 1].get("booking_reference")}
+
+    async def no_email(case):
+        return None
+
     monkeypatch.setattr(checks.cases, "create_case", fake_create)
+    monkeypatch.setattr(checks.cases, "get_case", fake_get)
+    monkeypatch.setattr(checks.notify, "notify_red", no_email)
     return calls
 
 

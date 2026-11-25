@@ -102,8 +102,19 @@ def test_v7_adds_a_nullable_driver_phone_in_one_statement():
     assert "," not in stmt, "OceanBase rejects a multi-clause ALTER"
 
 
+# ------------------------------------------------------------------- V8 notify
+
+def test_v8_adds_the_notification_columns_one_statement_each():
+    stmts = migration("V8__case_notify.sql")
+    assert len(stmts) == 2, "two single-clause ALTERs, not one combined one"
+    assert stmts[0].upper().startswith("ALTER TABLE CASES ADD COLUMN NOTIFY_STATE")
+    assert stmts[1].upper().startswith("ALTER TABLE CASES ADD COLUMN NOTIFY_ERROR")
+    assert all("," not in s for s in stmts)
+
+
 @pytest.mark.parametrize("name", [
     "V5__cases.sql", "V6__booking_acknowledgements.sql", "V7__driver_phone.sql",
+    "V8__case_notify.sql",
 ])
 def test_new_migration_has_a_human_comment(name):
     """The existing migrations explain why, not what; keep that up."""
