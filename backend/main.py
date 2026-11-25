@@ -348,6 +348,10 @@ class CaseList(BaseModel):
     # started", not "never".
     last_check: str | None = None
     triage_configured: bool = True
+    # Diagnostics only, and only here (passcode-gated) — never the value itself, just
+    # whether the key reached the container and how long it is. Same idea as
+    # /api/chat/status uses for the OpenRouter key.
+    triage_key_length: int = 0
 
 
 class CaseStatusUpdate(BaseModel):
@@ -1298,6 +1302,7 @@ async def admin_cases(status: str | None = None):
         cases=[CaseOut(**r) for r in rows],
         last_check=_iso(_last_check_at) if _last_check_at else None,
         triage_configured=bool(os.getenv("TYPESAFE_API_KEY", "").strip()),
+        triage_key_length=len(os.getenv("TYPESAFE_API_KEY", "").strip()),
     )
 
 

@@ -1827,6 +1827,11 @@
       "type": "boolean",
       "title": "Triage Configured",
       "default": true
+     },
+     "triage_key_length": {
+      "type": "integer",
+      "title": "Triage Key Length",
+      "default": 0
      }
     },
     "type": "object",

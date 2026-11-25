@@ -79,7 +79,32 @@ def test_list_returns_cases_and_says_whether_triage_is_configured(client, monkey
     body = client.get("/api/admin/cases", headers=_auth()).json()
     assert body["cases"][0]["light"] == "RED"
     assert body["triage_configured"] is False, "no TYPESAFE_API_KEY in this environment"
+    assert body["triage_key_length"] == 0
     assert body["last_check"] is None
+
+
+def test_the_key_is_reported_as_present_and_its_length_only(client, monkeypatch):
+    """Diagnostics without disclosure: staff can tell the key reached the container and
+    that it is not truncated, but the value never crosses the wire."""
+    import cases
+
+    async def fake_list(status=None):
+        return []
+
+    monkeypatch.setattr(cases, "list_cases", fake_list)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k" * 43)
+
+    body = client.get("/api/admin/cases", headers=_auth()).json()
+    assert body["triage_configured"] is True
+    assert body["triage_key_length"] == 43
+    assert "k" * 43 not in client.get("/api/admin/cases", headers=_auth()).text
+
+
+def test_the_key_length_is_not_on_an_unauthenticated_route(client):
+    """The queue response is passcode-gated; nothing here may leak to a stranger."""
+    r = client.get("/api/admin/cases")
+    assert r.status_code == 401
+    assert "triage_key_length" not in r.text
 
 
 def test_list_passes_the_tab_through(client, monkeypatch):
