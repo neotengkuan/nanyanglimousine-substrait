@@ -826,7 +826,11 @@ def _ack_pickup(summary: dict) -> datetime:
     return datetime.fromisoformat(str(value))
 
 
-@app.get("/api/ack/{token}", response_model=AckView)
+@app.get(
+    "/api/ack/{token}",
+    response_model=AckView,
+    summary="Open an acknowledgement link",
+)
 async def get_acknowledgement(token: str):
     """The booking behind an acknowledgement link, or a clear refusal."""
     _require_db()
@@ -923,6 +927,7 @@ async def submit_acknowledgement(token: str, body: AckIn):
     "/api/admin/cases/booking/{booking_id}/links",
     response_model=AckLinks,
     dependencies=[Depends(require_admin)],
+    summary="Get a booking's acknowledgement links",
 )
 async def admin_booking_ack_links(booking_id: int, request: Request):
     """The two acknowledgement URLs for a booking, whether or not it has a case.
@@ -1232,8 +1237,19 @@ async def _run_checks() -> CheckResult:
     )
 
 
-@app.get("/api/admin/cases", response_model=CaseList, dependencies=[Depends(require_admin)])
+@app.get(
+    "/api/admin/cases",
+    response_model=CaseList,
+    dependencies=[Depends(require_admin)],
+    summary="List the staff case queue",
+)
 async def admin_cases(status: str | None = None):
+    """Every case, RED first then AMBER then GREEN, newest first within a light.
+
+    `status` picks a tab: `open` (the default: new + in progress), `all`, or one of the
+    three statuses. Opening this also runs the acknowledgement check (throttled to once a
+    minute per process), because Substrait has no scheduler.
+    """
     _require_db()
     # Substrait has no scheduler, so opening the queue is when the check runs. The
     # throttle is per process and only guards rapid tab opens; the page also polls the
@@ -1309,8 +1325,14 @@ async def _manual_case(body: NewCaseIn) -> CaseOut:
     response_model=CaseOut,
     status_code=201,
     dependencies=[Depends(require_admin)],
+    summary="Log a case by hand",
 )
 async def admin_create_case(body: NewCaseIn):
+    """Save a contact staff took by WhatsApp, email or phone.
+
+    The message is triaged like any other, and an unavailable triage still saves the case
+    as AMBER with the reason `triage unavailable`.
+    """
     _require_db()
     return await _manual_case(body)
 
@@ -1319,6 +1341,7 @@ async def admin_create_case(body: NewCaseIn):
     "/api/admin/cases/{case_id}/whatsapp",
     response_model=WhatsAppLink,
     dependencies=[Depends(require_admin)],
+    summary="Prepare a WhatsApp message for the driver",
 )
 async def admin_case_whatsapp(case_id: int, request: Request):
     """A prepared wa.me link for the driver on this case's booking.

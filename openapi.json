@@ -1,2357 +1,3257 @@
 {
-  "openapi": "3.0.3",
-  "info": {
-    "title": "Nanyang Limousine (class demo)",
-    "description": "Premium chauffeur and limousine service in Singapore, available 24 hours for airport transfers, point-to-point transfers, hourly charter, and Singapore\u2013Malaysia cross-border trips.",
-    "version": "2.0.0"
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Nanyang Limousine (class demo)",
+  "description": "Premium chauffeur and limousine service in Singapore, available 24 hours for airport transfers, point-to-point transfers, hourly charter, and Singapore–Malaysia cross-border trips.",
+  "version": "2.0.0"
+ },
+ "paths": {
+  "/health": {
+   "get": {
+    "summary": "Health",
+    "operationId": "health_health_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     }
+    }
+   }
   },
-  "paths": {
-    "/health": {
-      "get": {
-        "summary": "Health",
-        "operationId": "health_health_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Health"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
+  "/api/me": {
+   "get": {
+    "summary": "Me",
+    "operationId": "me_api_me_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
       }
-    },
-    "/api/me": {
-      "get": {
-        "summary": "Me",
-        "operationId": "me_api_me_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Me"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/company": {
-      "get": {
-        "summary": "Company",
-        "operationId": "company_api_company_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CompanyOut"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/fleet": {
-      "get": {
-        "summary": "Fleet",
-        "operationId": "fleet_api_fleet_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FleetOut"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/policy": {
-      "get": {
-        "summary": "Policy",
-        "operationId": "policy_api_policy_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PolicyOut"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/cross-border": {
-      "get": {
-        "summary": "Cross Border",
-        "operationId": "cross_border_api_cross_border_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CrossBorderOut"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/quote": {
-      "post": {
-        "summary": "Quote Route",
-        "operationId": "quote_route_api_quote_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QuoteIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QuoteOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/bookings": {
-      "post": {
-        "summary": "Create Booking",
-        "operationId": "create_booking_api_bookings_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BookingIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BookingCreated"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/bookings/{reference}": {
-      "get": {
-        "summary": "Get Booking",
-        "operationId": "get_booking_api_bookings__reference__get",
-        "parameters": [
-          {
-            "name": "reference",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Reference"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PublicBooking"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/chat/status": {
-      "get": {
-        "summary": "Chat Status",
-        "description": "Lets the page explain itself before the customer types anything.",
-        "operationId": "chat_status_api_chat_status_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatStatus"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/chat": {
-      "post": {
-        "summary": "Chat Turn",
-        "description": "One turn of the booking conversation.\n\nThe request carries the whole transcript, the number the customer gave (if any) and\nthe server adds the matching slice of knowledge. Replies and any booking/memory\naction come back together.",
-        "operationId": "chat_turn_api_chat_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChatIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/admin/stats": {
-      "get": {
-        "summary": "Admin Stats",
-        "operationId": "admin_stats_api_admin_stats_get",
-        "parameters": [
-          {
-            "name": "x-admin-passcode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Passcode"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminStats"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/api/admin/customer-memory": {
-      "get": {
-        "summary": "Admin Customer Memory",
-        "description": "What the booking chat has remembered, for support and for honouring a deletion.\n\nRead-only, and the phone number is masked to its last four digits: the store is\nkeyed by a full number, but nothing in this response exposes one.",
-        "operationId": "admin_customer_memory_api_admin_customer_memory_get",
-        "parameters": [
-          {
-            "name": "x-admin-passcode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Passcode"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CustomerMemoryList"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/admin/customer-memory/{phone_digits}": {
-      "delete": {
-        "summary": "Admin Delete Customer Memory",
-        "description": "Delete one customer's memory row. Identified by the phone number it is keyed by.",
-        "operationId": "admin_delete_customer_memory_api_admin_customer_memory__phone_digits__delete",
-        "parameters": [
-          {
-            "name": "phone_digits",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Phone Digits"
-            }
-          },
-          {
-            "name": "x-admin-passcode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Passcode"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemoryDeleted"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/admin/customer-memory/purge": {
-      "post": {
-        "summary": "Admin Purge Customer Memory",
-        "description": "Apply the retention rule now: remove rows unused for RETENTION_MONTHS.",
-        "operationId": "admin_purge_customer_memory_api_admin_customer_memory_purge_post",
-        "parameters": [
-          {
-            "name": "x-admin-passcode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Passcode"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RetentionResult"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/api/admin/bookings": {
-      "get": {
-        "summary": "Admin Bookings",
-        "operationId": "admin_bookings_api_admin_bookings_get",
-        "parameters": [
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Status"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 200,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "x-admin-passcode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Passcode"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BookingList"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/api/admin/bookings/{booking_id}": {
-      "patch": {
-        "summary": "Admin Update Booking",
-        "operationId": "admin_update_booking_api_admin_bookings__booking_id__patch",
-        "parameters": [
-          {
-            "name": "booking_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Booking Id"
-            }
-          },
-          {
-            "name": "x-admin-passcode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Passcode"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StatusUpdate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Booking"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/api/admin/verify": {
-      "post": {
-        "summary": "Admin Verify",
-        "description": "Cheap endpoint the dispatch board calls to check the passcode.",
-        "operationId": "admin_verify_api_admin_verify_post",
-        "parameters": [
-          {
-            "name": "x-admin-passcode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Passcode"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "admin"
-        ]
-      }
+     }
     }
+   }
   },
-  "components": {
-    "schemas": {
-      "AdminStats": {
-        "properties": {
-          "pending": {
-            "type": "integer",
-            "title": "Pending"
-          },
-          "confirmed": {
-            "type": "integer",
-            "title": "Confirmed"
-          },
-          "in_progress": {
-            "type": "integer",
-            "title": "In Progress"
-          },
-          "trips_today": {
-            "type": "integer",
-            "title": "Trips Today"
-          },
-          "revenue_today_cents": {
-            "type": "integer",
-            "title": "Revenue Today Cents"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          }
-        },
-        "type": "object",
-        "required": [
-          "pending",
-          "confirmed",
-          "in_progress",
-          "trips_today",
-          "revenue_today_cents",
-          "currency"
-        ],
-        "title": "AdminStats"
-      },
-      "Booking": {
-        "properties": {
-          "id": {
-            "type": "integer",
-            "title": "Id"
-          },
-          "reference": {
-            "type": "string",
-            "title": "Reference"
-          },
-          "customer_name": {
-            "type": "string",
-            "title": "Customer Name"
-          },
-          "customer_email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Customer Email"
-          },
-          "customer_phone": {
-            "type": "string",
-            "title": "Customer Phone"
-          },
-          "vehicle_key": {
-            "type": "string",
-            "title": "Vehicle Key"
-          },
-          "vehicle_name": {
-            "type": "string",
-            "title": "Vehicle Name"
-          },
-          "service_type": {
-            "type": "string",
-            "title": "Service Type"
-          },
-          "hours": {
-            "type": "number",
-            "title": "Hours"
-          },
-          "pickup_at": {
-            "type": "string",
-            "title": "Pickup At"
-          },
-          "pickup_location": {
-            "type": "string",
-            "title": "Pickup Location"
-          },
-          "dropoff_location": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dropoff Location"
-          },
-          "passengers": {
-            "type": "integer",
-            "title": "Passengers"
-          },
-          "large_luggage": {
-            "type": "integer",
-            "title": "Large Luggage"
-          },
-          "small_luggage": {
-            "type": "integer",
-            "title": "Small Luggage"
-          },
-          "flight_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Flight Number"
-          },
-          "cross_border": {
-            "type": "boolean",
-            "title": "Cross Border"
-          },
-          "meet_and_greet": {
-            "type": "boolean",
-            "title": "Meet And Greet"
-          },
-          "infant_seat": {
-            "type": "boolean",
-            "title": "Infant Seat"
-          },
-          "booster_seat": {
-            "type": "boolean",
-            "title": "Booster Seat"
-          },
-          "bicycle_rack": {
-            "type": "boolean",
-            "title": "Bicycle Rack"
-          },
-          "card_payment": {
-            "type": "boolean",
-            "title": "Card Payment"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "quoted_total_cents": {
-            "type": "integer",
-            "title": "Quoted Total Cents"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "driver_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Driver Name"
-          },
-          "admin_notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Admin Notes"
-          },
-          "created_at": {
-            "type": "string",
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "reference",
-          "customer_name",
-          "customer_email",
-          "customer_phone",
-          "vehicle_key",
-          "vehicle_name",
-          "service_type",
-          "hours",
-          "pickup_at",
-          "pickup_location",
-          "dropoff_location",
-          "passengers",
-          "large_luggage",
-          "small_luggage",
-          "flight_number",
-          "cross_border",
-          "meet_and_greet",
-          "infant_seat",
-          "booster_seat",
-          "bicycle_rack",
-          "card_payment",
-          "notes",
-          "status",
-          "quoted_total_cents",
-          "currency",
-          "driver_name",
-          "admin_notes",
-          "created_at"
-        ],
-        "title": "Booking"
-      },
-      "BookingCreated": {
-        "properties": {
-          "reference": {
-            "type": "string",
-            "title": "Reference"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "quoted_total_cents": {
-            "type": "integer",
-            "title": "Quoted Total Cents"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "pickup_at": {
-            "type": "string",
-            "title": "Pickup At"
-          },
-          "vehicle_name": {
-            "type": "string",
-            "title": "Vehicle Name"
-          },
-          "service_type": {
-            "type": "string",
-            "title": "Service Type"
-          },
-          "cross_border": {
-            "type": "boolean",
-            "title": "Cross Border"
-          },
-          "staff_confirmation": {
-            "type": "string",
-            "title": "Staff Confirmation"
-          }
-        },
-        "type": "object",
-        "required": [
-          "reference",
-          "status",
-          "quoted_total_cents",
-          "currency",
-          "pickup_at",
-          "vehicle_name",
-          "service_type",
-          "cross_border",
-          "staff_confirmation"
-        ],
-        "title": "BookingCreated"
-      },
-      "BookingIn": {
-        "properties": {
-          "customer_name": {
-            "type": "string",
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Customer Name"
-          },
-          "customer_email": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 254
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Customer Email"
-          },
-          "customer_phone": {
-            "type": "string",
-            "maxLength": 40,
-            "minLength": 3,
-            "title": "Customer Phone"
-          },
-          "vehicle_key": {
-            "type": "string",
-            "title": "Vehicle Key"
-          },
-          "service_type": {
-            "type": "string",
-            "title": "Service Type"
-          },
-          "pickup_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Pickup At"
-          },
-          "hours": {
-            "type": "number",
-            "maximum": 24.0,
-            "minimum": 0.0,
-            "title": "Hours",
-            "default": 0
-          },
-          "pickup_location": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Pickup Location"
-          },
-          "dropoff_location": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dropoff Location"
-          },
-          "passengers": {
-            "type": "integer",
-            "maximum": 12.0,
-            "minimum": 1.0,
-            "title": "Passengers",
-            "default": 1
-          },
-          "large_luggage": {
-            "type": "integer",
-            "maximum": 12.0,
-            "minimum": 0.0,
-            "title": "Large Luggage",
-            "default": 0
-          },
-          "small_luggage": {
-            "type": "integer",
-            "maximum": 12.0,
-            "minimum": 0.0,
-            "title": "Small Luggage",
-            "default": 0
-          },
-          "flight_number": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 20
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Flight Number"
-          },
-          "cross_border": {
-            "type": "boolean",
-            "title": "Cross Border",
-            "default": false
-          },
-          "meet_and_greet": {
-            "type": "boolean",
-            "title": "Meet And Greet",
-            "default": false
-          },
-          "infant_seat": {
-            "type": "boolean",
-            "title": "Infant Seat",
-            "default": false
-          },
-          "booster_seat": {
-            "type": "boolean",
-            "title": "Booster Seat",
-            "default": false
-          },
-          "bicycle_rack": {
-            "type": "boolean",
-            "title": "Bicycle Rack",
-            "default": false
-          },
-          "card_payment": {
-            "type": "boolean",
-            "title": "Card Payment",
-            "default": false
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 1000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "customer_name",
-          "customer_phone",
-          "vehicle_key",
-          "service_type",
-          "pickup_at",
-          "pickup_location"
-        ],
-        "title": "BookingIn"
-      },
-      "BookingList": {
-        "properties": {
-          "bookings": {
-            "items": {
-              "$ref": "#/components/schemas/Booking"
-            },
-            "type": "array",
-            "title": "Bookings"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "bookings",
-          "total"
-        ],
-        "title": "BookingList"
-      },
-      "Capacity": {
-        "properties": {
-          "passengers": {
-            "type": "integer",
-            "title": "Passengers"
-          },
-          "large_luggage": {
-            "type": "integer",
-            "title": "Large Luggage"
-          },
-          "small_luggage": {
-            "type": "integer",
-            "title": "Small Luggage"
-          },
-          "statement_en": {
-            "type": "string",
-            "title": "Statement En"
-          },
-          "warn_only": {
-            "type": "boolean",
-            "title": "Warn Only"
-          }
-        },
-        "type": "object",
-        "required": [
-          "passengers",
-          "large_luggage",
-          "small_luggage",
-          "statement_en",
-          "warn_only"
-        ],
-        "title": "Capacity"
-      },
-      "ChatBooking": {
-        "properties": {
-          "reference": {
-            "type": "string",
-            "title": "Reference"
-          },
-          "pickup_at": {
-            "type": "string",
-            "title": "Pickup At"
-          },
-          "vehicle_name": {
-            "type": "string",
-            "title": "Vehicle Name"
-          },
-          "service_type": {
-            "type": "string",
-            "title": "Service Type"
-          },
-          "quoted_total_cents": {
-            "type": "integer",
-            "title": "Quoted Total Cents"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "pickup_location": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pickup Location"
-          }
-        },
-        "type": "object",
-        "required": [
-          "reference",
-          "pickup_at",
-          "vehicle_name",
-          "service_type",
-          "quoted_total_cents",
-          "currency"
-        ],
-        "title": "ChatBooking"
-      },
-      "ChatIn": {
-        "properties": {
-          "messages": {
-            "items": {
-              "$ref": "#/components/schemas/ChatTurn"
-            },
-            "type": "array",
-            "maxItems": 60,
-            "minItems": 1,
-            "title": "Messages"
-          },
-          "phone": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 40
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phone"
-          }
-        },
-        "type": "object",
-        "required": [
-          "messages"
-        ],
-        "title": "ChatIn"
-      },
-      "ChatOut": {
-        "properties": {
-          "reply": {
-            "type": "string",
-            "title": "Reply"
-          },
-          "booking": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ChatBooking"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "remembered": {
-            "type": "boolean",
-            "title": "Remembered",
-            "default": false
-          },
-          "forgotten": {
-            "type": "boolean",
-            "title": "Forgotten",
-            "default": false
-          },
-          "knowledge_used": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Knowledge Used"
-          },
-          "memory_applied": {
-            "type": "boolean",
-            "title": "Memory Applied"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model"
-          }
-        },
-        "type": "object",
-        "required": [
-          "reply",
-          "knowledge_used",
-          "memory_applied",
-          "model"
-        ],
-        "title": "ChatOut"
-      },
-      "ChatStatus": {
-        "properties": {
-          "configured": {
-            "type": "boolean",
-            "title": "Configured"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model"
-          },
-          "provider": {
-            "type": "string",
-            "title": "Provider"
-          },
-          "key_present": {
-            "type": "boolean",
-            "title": "Key Present",
-            "default": false
-          },
-          "key_length": {
-            "type": "integer",
-            "title": "Key Length",
-            "default": 0
-          }
-        },
-        "type": "object",
-        "required": [
-          "configured",
-          "model",
-          "provider"
-        ],
-        "title": "ChatStatus"
-      },
-      "ChatTurn": {
-        "properties": {
-          "role": {
-            "type": "string",
-            "pattern": "^(user|assistant)$",
-            "title": "Role"
-          },
-          "content": {
-            "type": "string",
-            "maxLength": 4000,
-            "minLength": 1,
-            "title": "Content"
-          }
-        },
-        "type": "object",
-        "required": [
-          "role",
-          "content"
-        ],
-        "title": "ChatTurn"
-      },
-      "CompanyOut": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "legal_name": {
-            "type": "string",
-            "title": "Legal Name"
-          },
-          "uen": {
-            "type": "string",
-            "title": "Uen"
-          },
-          "address": {
-            "type": "string",
-            "title": "Address"
-          },
-          "email": {
-            "type": "string",
-            "title": "Email"
-          },
-          "phone": {
-            "type": "string",
-            "title": "Phone"
-          },
-          "whatsapp": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Whatsapp"
-          },
-          "hours": {
-            "type": "string",
-            "title": "Hours"
-          },
-          "wechat": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Wechat"
-          },
-          "summary": {
-            "type": "string",
-            "title": "Summary"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "legal_name",
-          "uen",
-          "address",
-          "email",
-          "phone",
-          "whatsapp",
-          "hours",
-          "wechat",
-          "summary"
-        ],
-        "title": "CompanyOut"
-      },
-      "CrossBorderOut": {
-        "properties": {
-          "last_verified": {
-            "type": "string",
-            "title": "Last Verified"
-          },
-          "information_as_of": {
-            "type": "string",
-            "title": "Information As Of"
-          },
-          "file_role": {
-            "type": "string",
-            "title": "File Role"
-          },
-          "scheme_statement": {
-            "type": "string",
-            "title": "Scheme Statement"
-          },
-          "quota_statement": {
-            "type": "string",
-            "title": "Quota Statement"
-          },
-          "quota": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Quota"
-          },
-          "area_statement": {
-            "type": "string",
-            "title": "Area Statement"
-          },
-          "areas": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Areas"
-          },
-          "premium_statement": {
-            "type": "string",
-            "title": "Premium Statement"
-          },
-          "eligibility": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Eligibility"
-          },
-          "history": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "type": "array",
-            "title": "History"
-          },
-          "guardrails": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Guardrails"
-          },
-          "sources": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Sources"
-          }
-        },
-        "type": "object",
-        "required": [
-          "last_verified",
-          "information_as_of",
-          "file_role",
-          "scheme_statement",
-          "quota_statement",
-          "quota",
-          "area_statement",
-          "areas",
-          "premium_statement",
-          "eligibility",
-          "history",
-          "guardrails",
-          "sources"
-        ],
-        "title": "CrossBorderOut"
-      },
-      "CustomerMemoryList": {
-        "properties": {
-          "table": {
-            "type": "string",
-            "title": "Table"
-          },
-          "columns": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Columns"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          },
-          "rows": {
-            "items": {
-              "$ref": "#/components/schemas/CustomerMemoryRow"
-            },
-            "type": "array",
-            "title": "Rows"
-          }
-        },
-        "type": "object",
-        "required": [
-          "table",
-          "columns",
-          "total",
-          "rows"
-        ],
-        "title": "CustomerMemoryList"
-      },
-      "CustomerMemoryRow": {
-        "properties": {
-          "phone_masked": {
-            "type": "string",
-            "title": "Phone Masked"
-          },
-          "phone_key": {
-            "type": "string",
-            "title": "Phone Key"
-          },
-          "customer_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Customer Name"
-          },
-          "usual_pickup": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Usual Pickup"
-          },
-          "preferred_vehicle": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preferred Vehicle"
-          },
-          "consent_at": {
-            "type": "string",
-            "title": "Consent At"
-          },
-          "created_at": {
-            "type": "string",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "title": "Updated At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "phone_masked",
-          "phone_key",
-          "customer_name",
-          "usual_pickup",
-          "preferred_vehicle",
-          "consent_at",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "CustomerMemoryRow",
-        "description": "One memory row.\n\nThe number is shown masked. `phone_key` carries the digits needed to delete the row;\nit is a primary key, not contact information, and the board needs it so a Delete\nbutton can name the row it removes."
-      },
-      "FleetOut": {
-        "properties": {
-          "vehicles": {
-            "items": {
-              "$ref": "#/components/schemas/Vehicle"
-            },
-            "type": "array",
-            "title": "Vehicles"
-          },
-          "services": {
-            "items": {
-              "$ref": "#/components/schemas/ServiceType"
-            },
-            "type": "array",
-            "title": "Services"
-          },
-          "capacity": {
-            "$ref": "#/components/schemas/Capacity"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "minimum_hours": {
-            "type": "integer",
-            "title": "Minimum Hours"
-          },
-          "add_ons": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Add Ons"
-          },
-          "cross_border_destinations": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Cross Border Destinations"
-          }
-        },
-        "type": "object",
-        "required": [
-          "vehicles",
-          "services",
-          "capacity",
-          "currency",
-          "minimum_hours",
-          "add_ons",
-          "cross_border_destinations"
-        ],
-        "title": "FleetOut"
-      },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "type": "array",
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "title": "HTTPValidationError"
-      },
-      "Health": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status"
-        ],
-        "title": "Health"
-      },
-      "Me": {
-        "properties": {
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "user": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User"
-          }
-        },
-        "type": "object",
-        "required": [
-          "email",
-          "user"
-        ],
-        "title": "Me"
-      },
-      "MemoryDeleted": {
-        "properties": {
-          "deleted": {
-            "type": "boolean",
-            "title": "Deleted"
-          },
-          "phone_masked": {
-            "type": "string",
-            "title": "Phone Masked"
-          }
-        },
-        "type": "object",
-        "required": [
-          "deleted",
-          "phone_masked"
-        ],
-        "title": "MemoryDeleted"
-      },
-      "PolicyOut": {
-        "properties": {
-          "waiting": {
-            "$ref": "#/components/schemas/WaitingPolicyOut"
-          },
-          "child_seat": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Child Seat"
-          },
-          "booking": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Booking"
-          },
-          "refund": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Refund"
-          },
-          "staff_confirmation": {
-            "type": "string",
-            "title": "Staff Confirmation"
-          },
-          "exact_quote_note": {
-            "type": "string",
-            "title": "Exact Quote Note"
-          }
-        },
-        "type": "object",
-        "required": [
-          "waiting",
-          "child_seat",
-          "booking",
-          "refund",
-          "staff_confirmation",
-          "exact_quote_note"
-        ],
-        "title": "PolicyOut"
-      },
-      "PublicBooking": {
-        "properties": {
-          "reference": {
-            "type": "string",
-            "title": "Reference"
-          },
-          "vehicle_key": {
-            "type": "string",
-            "title": "Vehicle Key"
-          },
-          "vehicle_name": {
-            "type": "string",
-            "title": "Vehicle Name"
-          },
-          "service_type": {
-            "type": "string",
-            "title": "Service Type"
-          },
-          "hours": {
-            "type": "number",
-            "title": "Hours"
-          },
-          "pickup_at": {
-            "type": "string",
-            "title": "Pickup At"
-          },
-          "pickup_location": {
-            "type": "string",
-            "title": "Pickup Location"
-          },
-          "dropoff_location": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dropoff Location"
-          },
-          "passengers": {
-            "type": "integer",
-            "title": "Passengers"
-          },
-          "large_luggage": {
-            "type": "integer",
-            "title": "Large Luggage"
-          },
-          "small_luggage": {
-            "type": "integer",
-            "title": "Small Luggage"
-          },
-          "flight_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Flight Number"
-          },
-          "cross_border": {
-            "type": "boolean",
-            "title": "Cross Border"
-          },
-          "meet_and_greet": {
-            "type": "boolean",
-            "title": "Meet And Greet"
-          },
-          "infant_seat": {
-            "type": "boolean",
-            "title": "Infant Seat"
-          },
-          "booster_seat": {
-            "type": "boolean",
-            "title": "Booster Seat"
-          },
-          "bicycle_rack": {
-            "type": "boolean",
-            "title": "Bicycle Rack"
-          },
-          "card_payment": {
-            "type": "boolean",
-            "title": "Card Payment"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "quoted_total_cents": {
-            "type": "integer",
-            "title": "Quoted Total Cents"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "driver_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Driver Name"
-          },
-          "created_at": {
-            "type": "string",
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "reference",
-          "vehicle_key",
-          "vehicle_name",
-          "service_type",
-          "hours",
-          "pickup_at",
-          "pickup_location",
-          "dropoff_location",
-          "passengers",
-          "large_luggage",
-          "small_luggage",
-          "flight_number",
-          "cross_border",
-          "meet_and_greet",
-          "infant_seat",
-          "booster_seat",
-          "bicycle_rack",
-          "card_payment",
-          "notes",
-          "status",
-          "quoted_total_cents",
-          "currency",
-          "driver_name",
-          "created_at"
-        ],
-        "title": "PublicBooking",
-        "description": "What a customer sees when tracking: their trip, not their stored contact details."
-      },
-      "QuoteIn": {
-        "properties": {
-          "vehicle_key": {
-            "type": "string",
-            "title": "Vehicle Key"
-          },
-          "service_type": {
-            "type": "string",
-            "title": "Service Type"
-          },
-          "pickup_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Pickup At"
-          },
-          "hours": {
-            "type": "number",
-            "maximum": 24.0,
-            "minimum": 0.0,
-            "title": "Hours",
-            "default": 0
-          },
-          "cross_border": {
-            "type": "boolean",
-            "title": "Cross Border",
-            "default": false
-          },
-          "meet_and_greet": {
-            "type": "boolean",
-            "title": "Meet And Greet",
-            "default": false
-          },
-          "infant_seat": {
-            "type": "boolean",
-            "title": "Infant Seat",
-            "default": false
-          },
-          "booster_seat": {
-            "type": "boolean",
-            "title": "Booster Seat",
-            "default": false
-          },
-          "bicycle_rack": {
-            "type": "boolean",
-            "title": "Bicycle Rack",
-            "default": false
-          },
-          "card_payment": {
-            "type": "boolean",
-            "title": "Card Payment",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "vehicle_key",
-          "service_type",
-          "pickup_at"
-        ],
-        "title": "QuoteIn"
-      },
-      "QuoteLineOut": {
-        "properties": {
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "amount_cents": {
-            "type": "integer",
-            "title": "Amount Cents"
-          }
-        },
-        "type": "object",
-        "required": [
-          "label",
-          "amount_cents"
-        ],
-        "title": "QuoteLineOut"
-      },
-      "QuoteOut": {
-        "properties": {
-          "vehicle_key": {
-            "type": "string",
-            "title": "Vehicle Key"
-          },
-          "vehicle_name": {
-            "type": "string",
-            "title": "Vehicle Name"
-          },
-          "service_type": {
-            "type": "string",
-            "title": "Service Type"
-          },
-          "hours": {
-            "type": "number",
-            "title": "Hours"
-          },
-          "base_cents": {
-            "type": "integer",
-            "title": "Base Cents"
-          },
-          "total_cents": {
-            "type": "integer",
-            "title": "Total Cents"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "lines": {
-            "items": {
-              "$ref": "#/components/schemas/QuoteLineOut"
-            },
-            "type": "array",
-            "title": "Lines"
-          },
-          "notes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Notes"
-          },
-          "cross_border": {
-            "type": "boolean",
-            "title": "Cross Border"
-          },
-          "pending_staff": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Pending Staff"
-          },
-          "staff_confirmation": {
-            "type": "string",
-            "title": "Staff Confirmation"
-          },
-          "exact_quote_note": {
-            "type": "string",
-            "title": "Exact Quote Note"
-          }
-        },
-        "type": "object",
-        "required": [
-          "vehicle_key",
-          "vehicle_name",
-          "service_type",
-          "hours",
-          "base_cents",
-          "total_cents",
-          "currency",
-          "lines",
-          "notes",
-          "cross_border",
-          "pending_staff",
-          "staff_confirmation",
-          "exact_quote_note"
-        ],
-        "title": "QuoteOut"
-      },
-      "RetentionResult": {
-        "properties": {
-          "retention_months": {
-            "type": "integer",
-            "title": "Retention Months"
-          },
-          "cutoff": {
-            "type": "string",
-            "title": "Cutoff"
-          },
-          "deleted": {
-            "type": "integer",
-            "title": "Deleted"
-          }
-        },
-        "type": "object",
-        "required": [
-          "retention_months",
-          "cutoff",
-          "deleted"
-        ],
-        "title": "RetentionResult"
-      },
-      "ServiceType": {
-        "properties": {
-          "key": {
-            "type": "string",
-            "title": "Key"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "name_zh": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name Zh"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          }
-        },
-        "type": "object",
-        "required": [
-          "key",
-          "name",
-          "name_zh",
-          "description"
-        ],
-        "title": "ServiceType"
-      },
-      "StatusUpdate": {
-        "properties": {
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          },
-          "driver_name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 120
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Driver Name"
-          },
-          "admin_notes": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 2000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Admin Notes"
-          }
-        },
-        "type": "object",
-        "title": "StatusUpdate"
-      },
-      "ValidationError": {
-        "properties": {
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "type": "array",
-            "title": "Location"
-          },
-          "msg": {
-            "type": "string",
-            "title": "Message"
-          },
-          "type": {
-            "type": "string",
-            "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
-          }
-        },
-        "type": "object",
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError"
-      },
-      "Vehicle": {
-        "properties": {
-          "key": {
-            "type": "string",
-            "title": "Key"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "name_zh": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name Zh"
-          },
-          "prices": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object",
-            "title": "Prices"
-          }
-        },
-        "type": "object",
-        "required": [
-          "key",
-          "name",
-          "name_zh",
-          "prices"
-        ],
-        "title": "Vehicle"
-      },
-      "WaitingPolicyOut": {
-        "properties": {
-          "structured": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Structured"
-          },
-          "statement_en": {
-            "type": "string",
-            "title": "Statement En"
-          }
-        },
-        "type": "object",
-        "required": [
-          "structured",
-          "statement_en"
-        ],
-        "title": "WaitingPolicyOut"
+  "/api/company": {
+   "get": {
+    "summary": "Company",
+    "operationId": "company_api_company_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CompanyOut"
+        }
+       }
       }
+     }
     }
+   }
   },
-  "servers": [
-    {
-      "url": "/",
-      "description": "Same origin \u2014 the ingress routes /api here."
+  "/api/fleet": {
+   "get": {
+    "summary": "Fleet",
+    "operationId": "fleet_api_fleet_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FleetOut"
+        }
+       }
+      }
+     }
     }
-  ],
-  "tags": [
-    {
-      "name": "public",
-      "description": "Customer-facing. No authentication."
+   }
+  },
+  "/api/policy": {
+   "get": {
+    "summary": "Policy",
+    "operationId": "policy_api_policy_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PolicyOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/cross-border": {
+   "get": {
+    "summary": "Cross Border",
+    "operationId": "cross_border_api_cross_border_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CrossBorderOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/quote": {
+   "post": {
+    "summary": "Quote Route",
+    "operationId": "quote_route_api_quote_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/QuoteIn"
+       }
+      }
+     },
+     "required": true
     },
-    {
-      "name": "admin",
-      "description": "Operator dispatch board. Requires the X-Admin-Passcode header."
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/QuoteOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
     }
-  ]
+   }
+  },
+  "/api/bookings": {
+   "post": {
+    "summary": "Create Booking",
+    "operationId": "create_booking_api_bookings_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BookingIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BookingCreated"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/bookings/{reference}": {
+   "get": {
+    "summary": "Get Booking",
+    "operationId": "get_booking_api_bookings__reference__get",
+    "parameters": [
+     {
+      "name": "reference",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Reference"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PublicBooking"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/ack/{token}": {
+   "get": {
+    "summary": "Open an acknowledgement link",
+    "description": "The booking behind an acknowledgement link, or a clear refusal.",
+    "operationId": "get_acknowledgement_api_ack__token__get",
+    "parameters": [
+     {
+      "name": "token",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AckView"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Submit Acknowledgement",
+    "description": "Record an acknowledgement (and optional feedback) or the driver's arrival.",
+    "operationId": "submit_acknowledgement_api_ack__token__post",
+    "parameters": [
+     {
+      "name": "token",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AckIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AckResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/cases/booking/{booking_id}/links": {
+   "get": {
+    "summary": "Get a booking's acknowledgement links",
+    "description": "The two acknowledgement URLs for a booking, whether or not it has a case.\n\nEvery booking needs its links, not just the ones that happened to raise a case — a\ndriver has to be able to acknowledge a quiet trip too. Minting is lazy (see `acks`),\nso this is also how a booking created before this feature gets its links.",
+    "operationId": "admin_booking_ack_links_api_admin_cases_booking__booking_id__links_get",
+    "parameters": [
+     {
+      "name": "booking_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Booking Id"
+      }
+     },
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AckLinks"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/chat/status": {
+   "get": {
+    "summary": "Chat Status",
+    "description": "Lets the page explain itself before the customer types anything.",
+    "operationId": "chat_status_api_chat_status_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChatStatus"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/chat": {
+   "post": {
+    "summary": "Chat Turn",
+    "description": "One turn of the booking conversation.\n\nThe request carries the whole transcript, the number the customer gave (if any) and\nthe server adds the matching slice of knowledge. Replies and any booking/memory\naction come back together.",
+    "operationId": "chat_turn_api_chat_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChatIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChatOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/cases": {
+   "get": {
+    "summary": "List the staff case queue",
+    "description": "Every case, RED first then AMBER then GREEN, newest first within a light.\n\n`status` picks a tab: `open` (the default: new + in progress), `all`, or one of the\nthree statuses. Opening this also runs the acknowledgement check (throttled to once a\nminute per process), because Substrait has no scheduler.",
+    "operationId": "admin_cases_api_admin_cases_get",
+    "parameters": [
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CaseList"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Log a case by hand",
+    "description": "Save a contact staff took by WhatsApp, email or phone.\n\nThe message is triaged like any other, and an unavailable triage still saves the case\nas AMBER with the reason `triage unavailable`.",
+    "operationId": "admin_create_case_api_admin_cases_post",
+    "parameters": [
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewCaseIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CaseOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/cases/check": {
+   "post": {
+    "summary": "Admin Run Check",
+    "description": "Run the acknowledgement check and the retention sweep now (the page's button).",
+    "operationId": "admin_run_check_api_admin_cases_check_post",
+    "parameters": [
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CheckResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/cases/{case_id}/whatsapp": {
+   "get": {
+    "summary": "Prepare a WhatsApp message for the driver",
+    "description": "A prepared wa.me link for the driver on this case's booking.\n\nNothing is sent: the link opens WhatsApp with the message typed in, and staff press\nSend. When the booking has no driver phone there is a `problem` instead of a URL, so\nthe button can say what is missing rather than being mysteriously disabled.",
+    "operationId": "admin_case_whatsapp_api_admin_cases__case_id__whatsapp_get",
+    "parameters": [
+     {
+      "name": "case_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Case Id"
+      }
+     },
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WhatsAppLink"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/cases/{case_id}": {
+   "patch": {
+    "summary": "Admin Update Case",
+    "operationId": "admin_update_case_api_admin_cases__case_id__patch",
+    "parameters": [
+     {
+      "name": "case_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Case Id"
+      }
+     },
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CaseStatusUpdate"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CaseOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/stats": {
+   "get": {
+    "summary": "Admin Stats",
+    "operationId": "admin_stats_api_admin_stats_get",
+    "parameters": [
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminStats"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/customer-memory": {
+   "get": {
+    "summary": "Admin Customer Memory",
+    "description": "What the booking chat has remembered, for support and for honouring a deletion.\n\nRead-only, and the phone number is masked to its last four digits: the store is\nkeyed by a full number, but nothing in this response exposes one.",
+    "operationId": "admin_customer_memory_api_admin_customer_memory_get",
+    "parameters": [
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CustomerMemoryList"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/customer-memory/{phone_digits}": {
+   "delete": {
+    "summary": "Admin Delete Customer Memory",
+    "description": "Delete one customer's memory row. Identified by the phone number it is keyed by.",
+    "operationId": "admin_delete_customer_memory_api_admin_customer_memory__phone_digits__delete",
+    "parameters": [
+     {
+      "name": "phone_digits",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Phone Digits"
+      }
+     },
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MemoryDeleted"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/customer-memory/purge": {
+   "post": {
+    "summary": "Admin Purge Customer Memory",
+    "description": "Apply the retention rule now: remove rows unused for RETENTION_MONTHS.",
+    "operationId": "admin_purge_customer_memory_api_admin_customer_memory_purge_post",
+    "parameters": [
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RetentionResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/bookings": {
+   "get": {
+    "summary": "Admin Bookings",
+    "operationId": "admin_bookings_api_admin_bookings_get",
+    "parameters": [
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "default": 200,
+       "title": "Limit"
+      }
+     },
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BookingList"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/bookings/{booking_id}": {
+   "patch": {
+    "summary": "Admin Update Booking",
+    "operationId": "admin_update_booking_api_admin_bookings__booking_id__patch",
+    "parameters": [
+     {
+      "name": "booking_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Booking Id"
+      }
+     },
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StatusUpdate"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Booking"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/verify": {
+   "post": {
+    "summary": "Admin Verify",
+    "description": "Cheap endpoint the dispatch board calls to check the passcode.",
+    "operationId": "admin_verify_api_admin_verify_post",
+    "parameters": [
+     {
+      "name": "x-admin-passcode",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Passcode"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "AckIn": {
+    "properties": {
+     "action": {
+      "type": "string",
+      "pattern": "^(acknowledge|arrive)$",
+      "title": "Action",
+      "default": "acknowledge"
+     },
+     "feedback": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Feedback"
+     }
+    },
+    "type": "object",
+    "title": "AckIn"
+   },
+   "AckLinks": {
+    "properties": {
+     "driver": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver"
+     },
+     "passenger": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Passenger"
+     },
+     "base_url": {
+      "type": "string",
+      "title": "Base Url"
+     }
+    },
+    "type": "object",
+    "required": [
+     "driver",
+     "passenger",
+     "base_url"
+    ],
+    "title": "AckLinks"
+   },
+   "AckResult": {
+    "properties": {
+     "acknowledged_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Acknowledged At"
+     },
+     "arrived_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Arrived At"
+     },
+     "already": {
+      "type": "boolean",
+      "title": "Already"
+     }
+    },
+    "type": "object",
+    "required": [
+     "acknowledged_at",
+     "arrived_at",
+     "already"
+    ],
+    "title": "AckResult"
+   },
+   "AckView": {
+    "properties": {
+     "reference": {
+      "type": "string",
+      "title": "Reference"
+     },
+     "service_type": {
+      "type": "string",
+      "title": "Service Type"
+     },
+     "vehicle_name": {
+      "type": "string",
+      "title": "Vehicle Name"
+     },
+     "pickup_at": {
+      "type": "string",
+      "title": "Pickup At"
+     },
+     "pickup_location": {
+      "type": "string",
+      "title": "Pickup Location"
+     },
+     "dropoff_location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dropoff Location"
+     },
+     "passengers": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Passengers"
+     },
+     "flight_number": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Flight Number"
+     },
+     "role": {
+      "type": "string",
+      "title": "Role"
+     },
+     "acknowledged_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Acknowledged At"
+     },
+     "arrived_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Arrived At"
+     },
+     "can_arrive": {
+      "type": "boolean",
+      "title": "Can Arrive"
+     },
+     "expired": {
+      "type": "boolean",
+      "title": "Expired"
+     }
+    },
+    "type": "object",
+    "required": [
+     "reference",
+     "service_type",
+     "vehicle_name",
+     "pickup_at",
+     "pickup_location",
+     "dropoff_location",
+     "passengers",
+     "flight_number",
+     "role",
+     "acknowledged_at",
+     "arrived_at",
+     "can_arrive",
+     "expired"
+    ],
+    "title": "AckView",
+    "description": "What the public acknowledgement page may see: one booking, no contact details."
+   },
+   "AdminStats": {
+    "properties": {
+     "pending": {
+      "type": "integer",
+      "title": "Pending"
+     },
+     "confirmed": {
+      "type": "integer",
+      "title": "Confirmed"
+     },
+     "in_progress": {
+      "type": "integer",
+      "title": "In Progress"
+     },
+     "trips_today": {
+      "type": "integer",
+      "title": "Trips Today"
+     },
+     "revenue_today_cents": {
+      "type": "integer",
+      "title": "Revenue Today Cents"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     }
+    },
+    "type": "object",
+    "required": [
+     "pending",
+     "confirmed",
+     "in_progress",
+     "trips_today",
+     "revenue_today_cents",
+     "currency"
+    ],
+    "title": "AdminStats"
+   },
+   "Booking": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "reference": {
+      "type": "string",
+      "title": "Reference"
+     },
+     "customer_name": {
+      "type": "string",
+      "title": "Customer Name"
+     },
+     "customer_email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Customer Email"
+     },
+     "customer_phone": {
+      "type": "string",
+      "title": "Customer Phone"
+     },
+     "vehicle_key": {
+      "type": "string",
+      "title": "Vehicle Key"
+     },
+     "vehicle_name": {
+      "type": "string",
+      "title": "Vehicle Name"
+     },
+     "service_type": {
+      "type": "string",
+      "title": "Service Type"
+     },
+     "hours": {
+      "type": "number",
+      "title": "Hours"
+     },
+     "pickup_at": {
+      "type": "string",
+      "title": "Pickup At"
+     },
+     "pickup_location": {
+      "type": "string",
+      "title": "Pickup Location"
+     },
+     "dropoff_location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dropoff Location"
+     },
+     "passengers": {
+      "type": "integer",
+      "title": "Passengers"
+     },
+     "large_luggage": {
+      "type": "integer",
+      "title": "Large Luggage"
+     },
+     "small_luggage": {
+      "type": "integer",
+      "title": "Small Luggage"
+     },
+     "flight_number": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Flight Number"
+     },
+     "cross_border": {
+      "type": "boolean",
+      "title": "Cross Border"
+     },
+     "meet_and_greet": {
+      "type": "boolean",
+      "title": "Meet And Greet"
+     },
+     "infant_seat": {
+      "type": "boolean",
+      "title": "Infant Seat"
+     },
+     "booster_seat": {
+      "type": "boolean",
+      "title": "Booster Seat"
+     },
+     "bicycle_rack": {
+      "type": "boolean",
+      "title": "Bicycle Rack"
+     },
+     "card_payment": {
+      "type": "boolean",
+      "title": "Card Payment"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "quoted_total_cents": {
+      "type": "integer",
+      "title": "Quoted Total Cents"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "driver_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver Name"
+     },
+     "driver_phone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver Phone"
+     },
+     "admin_notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Admin Notes"
+     },
+     "created_at": {
+      "type": "string",
+      "title": "Created At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "reference",
+     "customer_name",
+     "customer_email",
+     "customer_phone",
+     "vehicle_key",
+     "vehicle_name",
+     "service_type",
+     "hours",
+     "pickup_at",
+     "pickup_location",
+     "dropoff_location",
+     "passengers",
+     "large_luggage",
+     "small_luggage",
+     "flight_number",
+     "cross_border",
+     "meet_and_greet",
+     "infant_seat",
+     "booster_seat",
+     "bicycle_rack",
+     "card_payment",
+     "notes",
+     "status",
+     "quoted_total_cents",
+     "currency",
+     "driver_name",
+     "driver_phone",
+     "admin_notes",
+     "created_at"
+    ],
+    "title": "Booking"
+   },
+   "BookingCreated": {
+    "properties": {
+     "reference": {
+      "type": "string",
+      "title": "Reference"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "quoted_total_cents": {
+      "type": "integer",
+      "title": "Quoted Total Cents"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "pickup_at": {
+      "type": "string",
+      "title": "Pickup At"
+     },
+     "vehicle_name": {
+      "type": "string",
+      "title": "Vehicle Name"
+     },
+     "service_type": {
+      "type": "string",
+      "title": "Service Type"
+     },
+     "cross_border": {
+      "type": "boolean",
+      "title": "Cross Border"
+     },
+     "staff_confirmation": {
+      "type": "string",
+      "title": "Staff Confirmation"
+     }
+    },
+    "type": "object",
+    "required": [
+     "reference",
+     "status",
+     "quoted_total_cents",
+     "currency",
+     "pickup_at",
+     "vehicle_name",
+     "service_type",
+     "cross_border",
+     "staff_confirmation"
+    ],
+    "title": "BookingCreated"
+   },
+   "BookingIn": {
+    "properties": {
+     "customer_name": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Customer Name"
+     },
+     "customer_email": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 254
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Customer Email"
+     },
+     "customer_phone": {
+      "type": "string",
+      "maxLength": 40,
+      "minLength": 3,
+      "title": "Customer Phone"
+     },
+     "vehicle_key": {
+      "type": "string",
+      "title": "Vehicle Key"
+     },
+     "service_type": {
+      "type": "string",
+      "title": "Service Type"
+     },
+     "pickup_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Pickup At"
+     },
+     "hours": {
+      "type": "number",
+      "maximum": 24.0,
+      "minimum": 0.0,
+      "title": "Hours",
+      "default": 0
+     },
+     "pickup_location": {
+      "type": "string",
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Pickup Location"
+     },
+     "dropoff_location": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 255
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dropoff Location"
+     },
+     "passengers": {
+      "type": "integer",
+      "maximum": 12.0,
+      "minimum": 1.0,
+      "title": "Passengers",
+      "default": 1
+     },
+     "large_luggage": {
+      "type": "integer",
+      "maximum": 12.0,
+      "minimum": 0.0,
+      "title": "Large Luggage",
+      "default": 0
+     },
+     "small_luggage": {
+      "type": "integer",
+      "maximum": 12.0,
+      "minimum": 0.0,
+      "title": "Small Luggage",
+      "default": 0
+     },
+     "flight_number": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 20
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Flight Number"
+     },
+     "cross_border": {
+      "type": "boolean",
+      "title": "Cross Border",
+      "default": false
+     },
+     "meet_and_greet": {
+      "type": "boolean",
+      "title": "Meet And Greet",
+      "default": false
+     },
+     "infant_seat": {
+      "type": "boolean",
+      "title": "Infant Seat",
+      "default": false
+     },
+     "booster_seat": {
+      "type": "boolean",
+      "title": "Booster Seat",
+      "default": false
+     },
+     "bicycle_rack": {
+      "type": "boolean",
+      "title": "Bicycle Rack",
+      "default": false
+     },
+     "card_payment": {
+      "type": "boolean",
+      "title": "Card Payment",
+      "default": false
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     }
+    },
+    "type": "object",
+    "required": [
+     "customer_name",
+     "customer_phone",
+     "vehicle_key",
+     "service_type",
+     "pickup_at",
+     "pickup_location"
+    ],
+    "title": "BookingIn"
+   },
+   "BookingList": {
+    "properties": {
+     "bookings": {
+      "items": {
+       "$ref": "#/components/schemas/Booking"
+      },
+      "type": "array",
+      "title": "Bookings"
+     },
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     }
+    },
+    "type": "object",
+    "required": [
+     "bookings",
+     "total"
+    ],
+    "title": "BookingList"
+   },
+   "Capacity": {
+    "properties": {
+     "passengers": {
+      "type": "integer",
+      "title": "Passengers"
+     },
+     "large_luggage": {
+      "type": "integer",
+      "title": "Large Luggage"
+     },
+     "small_luggage": {
+      "type": "integer",
+      "title": "Small Luggage"
+     },
+     "statement_en": {
+      "type": "string",
+      "title": "Statement En"
+     },
+     "warn_only": {
+      "type": "boolean",
+      "title": "Warn Only"
+     }
+    },
+    "type": "object",
+    "required": [
+     "passengers",
+     "large_luggage",
+     "small_luggage",
+     "statement_en",
+     "warn_only"
+    ],
+    "title": "Capacity"
+   },
+   "CaseList": {
+    "properties": {
+     "cases": {
+      "items": {
+       "$ref": "#/components/schemas/CaseOut"
+      },
+      "type": "array",
+      "title": "Cases"
+     },
+     "last_check": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Check"
+     },
+     "triage_configured": {
+      "type": "boolean",
+      "title": "Triage Configured",
+      "default": true
+     }
+    },
+    "type": "object",
+    "required": [
+     "cases"
+    ],
+    "title": "CaseList"
+   },
+   "CaseOut": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "origin": {
+      "type": "string",
+      "title": "Origin"
+     },
+     "contact": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact"
+     },
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "booking_reference": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Booking Reference"
+     },
+     "conversation_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conversation Id"
+     },
+     "intent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Intent"
+     },
+     "urgency": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Urgency"
+     },
+     "mood": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mood"
+     },
+     "send_now": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Send Now"
+     },
+     "light": {
+      "type": "string",
+      "title": "Light"
+     },
+     "reason": {
+      "type": "string",
+      "title": "Reason"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "resolved_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resolved At"
+     },
+     "created_at": {
+      "type": "string",
+      "title": "Created At"
+     },
+     "updated_at": {
+      "type": "string",
+      "title": "Updated At"
+     },
+     "notify_state": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notify State"
+     },
+     "notify_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notify Error"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "origin",
+     "contact",
+     "message",
+     "booking_reference",
+     "conversation_id",
+     "intent",
+     "urgency",
+     "mood",
+     "send_now",
+     "light",
+     "reason",
+     "status",
+     "resolved_at",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "CaseOut",
+    "description": "One row of the staff case queue.\n\nThe Jev numbers are optional because a case whose triage was unavailable has a light\nand a reason but no opinion behind them (see `triage`)."
+   },
+   "CaseStatusUpdate": {
+    "properties": {
+     "status": {
+      "type": "string",
+      "title": "Status"
+     }
+    },
+    "type": "object",
+    "required": [
+     "status"
+    ],
+    "title": "CaseStatusUpdate"
+   },
+   "ChatBooking": {
+    "properties": {
+     "reference": {
+      "type": "string",
+      "title": "Reference"
+     },
+     "pickup_at": {
+      "type": "string",
+      "title": "Pickup At"
+     },
+     "vehicle_name": {
+      "type": "string",
+      "title": "Vehicle Name"
+     },
+     "service_type": {
+      "type": "string",
+      "title": "Service Type"
+     },
+     "quoted_total_cents": {
+      "type": "integer",
+      "title": "Quoted Total Cents"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "pickup_location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pickup Location"
+     }
+    },
+    "type": "object",
+    "required": [
+     "reference",
+     "pickup_at",
+     "vehicle_name",
+     "service_type",
+     "quoted_total_cents",
+     "currency"
+    ],
+    "title": "ChatBooking"
+   },
+   "ChatIn": {
+    "properties": {
+     "messages": {
+      "items": {
+       "$ref": "#/components/schemas/ChatTurn"
+      },
+      "type": "array",
+      "maxItems": 60,
+      "minItems": 1,
+      "title": "Messages"
+     },
+     "phone": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 40
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Phone"
+     },
+     "conversation_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conversation Id"
+     }
+    },
+    "type": "object",
+    "required": [
+     "messages"
+    ],
+    "title": "ChatIn"
+   },
+   "ChatOut": {
+    "properties": {
+     "reply": {
+      "type": "string",
+      "title": "Reply"
+     },
+     "booking": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChatBooking"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "remembered": {
+      "type": "boolean",
+      "title": "Remembered",
+      "default": false
+     },
+     "forgotten": {
+      "type": "boolean",
+      "title": "Forgotten",
+      "default": false
+     },
+     "knowledge_used": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Knowledge Used"
+     },
+     "memory_applied": {
+      "type": "boolean",
+      "title": "Memory Applied"
+     },
+     "model": {
+      "type": "string",
+      "title": "Model"
+     }
+    },
+    "type": "object",
+    "required": [
+     "reply",
+     "knowledge_used",
+     "memory_applied",
+     "model"
+    ],
+    "title": "ChatOut"
+   },
+   "ChatStatus": {
+    "properties": {
+     "configured": {
+      "type": "boolean",
+      "title": "Configured"
+     },
+     "model": {
+      "type": "string",
+      "title": "Model"
+     },
+     "provider": {
+      "type": "string",
+      "title": "Provider"
+     },
+     "key_present": {
+      "type": "boolean",
+      "title": "Key Present",
+      "default": false
+     },
+     "key_length": {
+      "type": "integer",
+      "title": "Key Length",
+      "default": 0
+     }
+    },
+    "type": "object",
+    "required": [
+     "configured",
+     "model",
+     "provider"
+    ],
+    "title": "ChatStatus"
+   },
+   "ChatTurn": {
+    "properties": {
+     "role": {
+      "type": "string",
+      "pattern": "^(user|assistant)$",
+      "title": "Role"
+     },
+     "content": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Content"
+     }
+    },
+    "type": "object",
+    "required": [
+     "role",
+     "content"
+    ],
+    "title": "ChatTurn"
+   },
+   "CheckResult": {
+    "properties": {
+     "created": {
+      "type": "integer",
+      "title": "Created"
+     },
+     "pruned": {
+      "type": "integer",
+      "title": "Pruned"
+     },
+     "ran_at": {
+      "type": "string",
+      "title": "Ran At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "created",
+     "pruned",
+     "ran_at"
+    ],
+    "title": "CheckResult"
+   },
+   "CompanyOut": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "legal_name": {
+      "type": "string",
+      "title": "Legal Name"
+     },
+     "uen": {
+      "type": "string",
+      "title": "Uen"
+     },
+     "address": {
+      "type": "string",
+      "title": "Address"
+     },
+     "email": {
+      "type": "string",
+      "title": "Email"
+     },
+     "phone": {
+      "type": "string",
+      "title": "Phone"
+     },
+     "whatsapp": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Whatsapp"
+     },
+     "hours": {
+      "type": "string",
+      "title": "Hours"
+     },
+     "wechat": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wechat"
+     },
+     "summary": {
+      "type": "string",
+      "title": "Summary"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "legal_name",
+     "uen",
+     "address",
+     "email",
+     "phone",
+     "whatsapp",
+     "hours",
+     "wechat",
+     "summary"
+    ],
+    "title": "CompanyOut"
+   },
+   "CrossBorderOut": {
+    "properties": {
+     "last_verified": {
+      "type": "string",
+      "title": "Last Verified"
+     },
+     "information_as_of": {
+      "type": "string",
+      "title": "Information As Of"
+     },
+     "file_role": {
+      "type": "string",
+      "title": "File Role"
+     },
+     "scheme_statement": {
+      "type": "string",
+      "title": "Scheme Statement"
+     },
+     "quota_statement": {
+      "type": "string",
+      "title": "Quota Statement"
+     },
+     "quota": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Quota"
+     },
+     "area_statement": {
+      "type": "string",
+      "title": "Area Statement"
+     },
+     "areas": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Areas"
+     },
+     "premium_statement": {
+      "type": "string",
+      "title": "Premium Statement"
+     },
+     "eligibility": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Eligibility"
+     },
+     "history": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "History"
+     },
+     "guardrails": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Guardrails"
+     },
+     "sources": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Sources"
+     }
+    },
+    "type": "object",
+    "required": [
+     "last_verified",
+     "information_as_of",
+     "file_role",
+     "scheme_statement",
+     "quota_statement",
+     "quota",
+     "area_statement",
+     "areas",
+     "premium_statement",
+     "eligibility",
+     "history",
+     "guardrails",
+     "sources"
+    ],
+    "title": "CrossBorderOut"
+   },
+   "CustomerMemoryList": {
+    "properties": {
+     "table": {
+      "type": "string",
+      "title": "Table"
+     },
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Columns"
+     },
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     },
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/CustomerMemoryRow"
+      },
+      "type": "array",
+      "title": "Rows"
+     }
+    },
+    "type": "object",
+    "required": [
+     "table",
+     "columns",
+     "total",
+     "rows"
+    ],
+    "title": "CustomerMemoryList"
+   },
+   "CustomerMemoryRow": {
+    "properties": {
+     "phone_masked": {
+      "type": "string",
+      "title": "Phone Masked"
+     },
+     "phone_key": {
+      "type": "string",
+      "title": "Phone Key"
+     },
+     "customer_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Customer Name"
+     },
+     "usual_pickup": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usual Pickup"
+     },
+     "preferred_vehicle": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preferred Vehicle"
+     },
+     "consent_at": {
+      "type": "string",
+      "title": "Consent At"
+     },
+     "created_at": {
+      "type": "string",
+      "title": "Created At"
+     },
+     "updated_at": {
+      "type": "string",
+      "title": "Updated At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "phone_masked",
+     "phone_key",
+     "customer_name",
+     "usual_pickup",
+     "preferred_vehicle",
+     "consent_at",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "CustomerMemoryRow",
+    "description": "One memory row.\n\nThe number is shown masked. `phone_key` carries the digits needed to delete the row;\nit is a primary key, not contact information, and the board needs it so a Delete\nbutton can name the row it removes."
+   },
+   "FleetOut": {
+    "properties": {
+     "vehicles": {
+      "items": {
+       "$ref": "#/components/schemas/Vehicle"
+      },
+      "type": "array",
+      "title": "Vehicles"
+     },
+     "services": {
+      "items": {
+       "$ref": "#/components/schemas/ServiceType"
+      },
+      "type": "array",
+      "title": "Services"
+     },
+     "capacity": {
+      "$ref": "#/components/schemas/Capacity"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "minimum_hours": {
+      "type": "integer",
+      "title": "Minimum Hours"
+     },
+     "add_ons": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Add Ons"
+     },
+     "cross_border_destinations": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Cross Border Destinations"
+     }
+    },
+    "type": "object",
+    "required": [
+     "vehicles",
+     "services",
+     "capacity",
+     "currency",
+     "minimum_hours",
+     "add_ons",
+     "cross_border_destinations"
+    ],
+    "title": "FleetOut"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "type": "array",
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "title": "HTTPValidationError"
+   },
+   "Health": {
+    "properties": {
+     "status": {
+      "type": "string",
+      "title": "Status"
+     }
+    },
+    "type": "object",
+    "required": [
+     "status"
+    ],
+    "title": "Health"
+   },
+   "Me": {
+    "properties": {
+     "email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Email"
+     },
+     "user": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "User"
+     }
+    },
+    "type": "object",
+    "required": [
+     "email",
+     "user"
+    ],
+    "title": "Me"
+   },
+   "MemoryDeleted": {
+    "properties": {
+     "deleted": {
+      "type": "boolean",
+      "title": "Deleted"
+     },
+     "phone_masked": {
+      "type": "string",
+      "title": "Phone Masked"
+     }
+    },
+    "type": "object",
+    "required": [
+     "deleted",
+     "phone_masked"
+    ],
+    "title": "MemoryDeleted"
+   },
+   "NewCaseIn": {
+    "properties": {
+     "origin": {
+      "type": "string",
+      "pattern": "^(whatsapp|email|phone)$",
+      "title": "Origin"
+     },
+     "contact": {
+      "type": "string",
+      "maxLength": 254,
+      "minLength": 1,
+      "title": "Contact"
+     },
+     "message": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Message"
+     }
+    },
+    "type": "object",
+    "required": [
+     "origin",
+     "contact",
+     "message"
+    ],
+    "title": "NewCaseIn",
+    "description": "A case a staff member logs by hand.\n\nOnly the three channels staff actually transcribe: `chat`, `ack` and `check` are set\nby the system, and letting a form claim them would put made-up rows in the same queue\nas triaged ones with no way to tell them apart."
+   },
+   "PolicyOut": {
+    "properties": {
+     "waiting": {
+      "$ref": "#/components/schemas/WaitingPolicyOut"
+     },
+     "child_seat": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Child Seat"
+     },
+     "booking": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Booking"
+     },
+     "refund": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Refund"
+     },
+     "staff_confirmation": {
+      "type": "string",
+      "title": "Staff Confirmation"
+     },
+     "exact_quote_note": {
+      "type": "string",
+      "title": "Exact Quote Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "waiting",
+     "child_seat",
+     "booking",
+     "refund",
+     "staff_confirmation",
+     "exact_quote_note"
+    ],
+    "title": "PolicyOut"
+   },
+   "PublicBooking": {
+    "properties": {
+     "reference": {
+      "type": "string",
+      "title": "Reference"
+     },
+     "vehicle_key": {
+      "type": "string",
+      "title": "Vehicle Key"
+     },
+     "vehicle_name": {
+      "type": "string",
+      "title": "Vehicle Name"
+     },
+     "service_type": {
+      "type": "string",
+      "title": "Service Type"
+     },
+     "hours": {
+      "type": "number",
+      "title": "Hours"
+     },
+     "pickup_at": {
+      "type": "string",
+      "title": "Pickup At"
+     },
+     "pickup_location": {
+      "type": "string",
+      "title": "Pickup Location"
+     },
+     "dropoff_location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dropoff Location"
+     },
+     "passengers": {
+      "type": "integer",
+      "title": "Passengers"
+     },
+     "large_luggage": {
+      "type": "integer",
+      "title": "Large Luggage"
+     },
+     "small_luggage": {
+      "type": "integer",
+      "title": "Small Luggage"
+     },
+     "flight_number": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Flight Number"
+     },
+     "cross_border": {
+      "type": "boolean",
+      "title": "Cross Border"
+     },
+     "meet_and_greet": {
+      "type": "boolean",
+      "title": "Meet And Greet"
+     },
+     "infant_seat": {
+      "type": "boolean",
+      "title": "Infant Seat"
+     },
+     "booster_seat": {
+      "type": "boolean",
+      "title": "Booster Seat"
+     },
+     "bicycle_rack": {
+      "type": "boolean",
+      "title": "Bicycle Rack"
+     },
+     "card_payment": {
+      "type": "boolean",
+      "title": "Card Payment"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "quoted_total_cents": {
+      "type": "integer",
+      "title": "Quoted Total Cents"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "driver_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver Name"
+     },
+     "created_at": {
+      "type": "string",
+      "title": "Created At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "reference",
+     "vehicle_key",
+     "vehicle_name",
+     "service_type",
+     "hours",
+     "pickup_at",
+     "pickup_location",
+     "dropoff_location",
+     "passengers",
+     "large_luggage",
+     "small_luggage",
+     "flight_number",
+     "cross_border",
+     "meet_and_greet",
+     "infant_seat",
+     "booster_seat",
+     "bicycle_rack",
+     "card_payment",
+     "notes",
+     "status",
+     "quoted_total_cents",
+     "currency",
+     "driver_name",
+     "created_at"
+    ],
+    "title": "PublicBooking",
+    "description": "What a customer sees when tracking: their trip, not their stored contact details."
+   },
+   "QuoteIn": {
+    "properties": {
+     "vehicle_key": {
+      "type": "string",
+      "title": "Vehicle Key"
+     },
+     "service_type": {
+      "type": "string",
+      "title": "Service Type"
+     },
+     "pickup_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Pickup At"
+     },
+     "hours": {
+      "type": "number",
+      "maximum": 24.0,
+      "minimum": 0.0,
+      "title": "Hours",
+      "default": 0
+     },
+     "cross_border": {
+      "type": "boolean",
+      "title": "Cross Border",
+      "default": false
+     },
+     "meet_and_greet": {
+      "type": "boolean",
+      "title": "Meet And Greet",
+      "default": false
+     },
+     "infant_seat": {
+      "type": "boolean",
+      "title": "Infant Seat",
+      "default": false
+     },
+     "booster_seat": {
+      "type": "boolean",
+      "title": "Booster Seat",
+      "default": false
+     },
+     "bicycle_rack": {
+      "type": "boolean",
+      "title": "Bicycle Rack",
+      "default": false
+     },
+     "card_payment": {
+      "type": "boolean",
+      "title": "Card Payment",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "vehicle_key",
+     "service_type",
+     "pickup_at"
+    ],
+    "title": "QuoteIn"
+   },
+   "QuoteLineOut": {
+    "properties": {
+     "label": {
+      "type": "string",
+      "title": "Label"
+     },
+     "amount_cents": {
+      "type": "integer",
+      "title": "Amount Cents"
+     }
+    },
+    "type": "object",
+    "required": [
+     "label",
+     "amount_cents"
+    ],
+    "title": "QuoteLineOut"
+   },
+   "QuoteOut": {
+    "properties": {
+     "vehicle_key": {
+      "type": "string",
+      "title": "Vehicle Key"
+     },
+     "vehicle_name": {
+      "type": "string",
+      "title": "Vehicle Name"
+     },
+     "service_type": {
+      "type": "string",
+      "title": "Service Type"
+     },
+     "hours": {
+      "type": "number",
+      "title": "Hours"
+     },
+     "base_cents": {
+      "type": "integer",
+      "title": "Base Cents"
+     },
+     "total_cents": {
+      "type": "integer",
+      "title": "Total Cents"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "lines": {
+      "items": {
+       "$ref": "#/components/schemas/QuoteLineOut"
+      },
+      "type": "array",
+      "title": "Lines"
+     },
+     "notes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Notes"
+     },
+     "cross_border": {
+      "type": "boolean",
+      "title": "Cross Border"
+     },
+     "pending_staff": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Pending Staff"
+     },
+     "staff_confirmation": {
+      "type": "string",
+      "title": "Staff Confirmation"
+     },
+     "exact_quote_note": {
+      "type": "string",
+      "title": "Exact Quote Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "vehicle_key",
+     "vehicle_name",
+     "service_type",
+     "hours",
+     "base_cents",
+     "total_cents",
+     "currency",
+     "lines",
+     "notes",
+     "cross_border",
+     "pending_staff",
+     "staff_confirmation",
+     "exact_quote_note"
+    ],
+    "title": "QuoteOut"
+   },
+   "RetentionResult": {
+    "properties": {
+     "retention_months": {
+      "type": "integer",
+      "title": "Retention Months"
+     },
+     "cutoff": {
+      "type": "string",
+      "title": "Cutoff"
+     },
+     "deleted": {
+      "type": "integer",
+      "title": "Deleted"
+     }
+    },
+    "type": "object",
+    "required": [
+     "retention_months",
+     "cutoff",
+     "deleted"
+    ],
+    "title": "RetentionResult"
+   },
+   "ServiceType": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "name_zh": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name Zh"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     }
+    },
+    "type": "object",
+    "required": [
+     "key",
+     "name",
+     "name_zh",
+     "description"
+    ],
+    "title": "ServiceType"
+   },
+   "StatusUpdate": {
+    "properties": {
+     "status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     },
+     "driver_name": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 120
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver Name"
+     },
+     "driver_phone": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 40
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver Phone"
+     },
+     "admin_notes": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 2000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Admin Notes"
+     }
+    },
+    "type": "object",
+    "title": "StatusUpdate"
+   },
+   "ValidationError": {
+    "properties": {
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "type": "array",
+      "title": "Location"
+     },
+     "msg": {
+      "type": "string",
+      "title": "Message"
+     },
+     "type": {
+      "type": "string",
+      "title": "Error Type"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "ctx": {
+      "type": "object",
+      "title": "Context"
+     }
+    },
+    "type": "object",
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError"
+   },
+   "Vehicle": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "name_zh": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name Zh"
+     },
+     "prices": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "type": "object",
+      "title": "Prices"
+     }
+    },
+    "type": "object",
+    "required": [
+     "key",
+     "name",
+     "name_zh",
+     "prices"
+    ],
+    "title": "Vehicle"
+   },
+   "WaitingPolicyOut": {
+    "properties": {
+     "structured": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Structured"
+     },
+     "statement_en": {
+      "type": "string",
+      "title": "Statement En"
+     }
+    },
+    "type": "object",
+    "required": [
+     "structured",
+     "statement_en"
+    ],
+    "title": "WaitingPolicyOut"
+   },
+   "WhatsAppLink": {
+    "properties": {
+     "link": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Link"
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Problem"
+     }
+    },
+    "type": "object",
+    "required": [
+     "link",
+     "problem"
+    ],
+    "title": "WhatsAppLink",
+    "description": "One prepared link, or why there isn't one."
+   }
+  }
+ }
 }
