@@ -57,7 +57,7 @@ ORDER BY CASE light WHEN 'RED' THEN 0 WHEN 'AMBER' THEN 1 ELSE 2 END,
 _COLUMNS = (
     "id, origin, contact, message, booking_reference, conversation_id, intent, "
     "urgency, mood, send_now, light, reason, status, resolved_at, created_at, updated_at, "
-    "notify_state, notify_error, reminder_state, reminder_error"
+    "booking_status, notify_state, notify_error, reminder_state, reminder_error"
 )
 
 
@@ -102,6 +102,7 @@ async def create_case(
     reason: str,
     contact: str | None = None,
     booking_reference: str | None = None,
+    booking_status: str | None = None,
     conversation_id: str | None = None,
     intent: str | None = None,
     urgency: float | None = None,
@@ -123,9 +124,10 @@ async def create_case(
         affected = await cur.execute(
             """
             INSERT INTO cases (
-                origin, contact, message, booking_reference, conversation_id,
-                intent, urgency, mood, send_now, light, reason, status, open_key
-            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'new',%s)
+                origin, contact, message, booking_reference, booking_status,
+                conversation_id, intent, urgency, mood, send_now, light, reason, status,
+                open_key
+            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'new',%s)
             ON DUPLICATE KEY UPDATE id = id
             """,
             (
@@ -133,6 +135,7 @@ async def create_case(
                 contact,
                 message,
                 booking_reference,
+                booking_status,
                 conversation_id,
                 intent,
                 urgency,

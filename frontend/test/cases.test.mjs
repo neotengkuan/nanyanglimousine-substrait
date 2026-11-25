@@ -14,6 +14,7 @@ import {
   whenLabel,
   caseContext,
   contactLabel,
+  bookingStatusLabel,
   jevNumbers,
 } from "../src/lib/cases.js";
 
@@ -91,4 +92,15 @@ test("a case with contact shows the contact, never the placeholder", () => {
 
 test("an unparseable timestamp falls back to the first wording, not a wrong claim", () => {
   assert.equal(contactLabel({ contact: null, created_at: "rubbish" }), "Contact: none yet");
+});
+
+test("a case shows the booking status it was raised against", () => {
+  assert.equal(bookingStatusLabel({ booking_status: "pending" }), "Pending");
+  assert.equal(bookingStatusLabel({ booking_status: "confirmed" }), "Confirmed");
+});
+
+test("an unknown or absent status shows nothing rather than a raw value", () => {
+  assert.equal(bookingStatusLabel({ booking_status: null }), "");
+  assert.equal(bookingStatusLabel({}), "");
+  assert.equal(bookingStatusLabel({ booking_status: "weird" }), "weird");
 });

@@ -1289,6 +1289,17 @@
      "expired": {
       "type": "boolean",
       "title": "Expired"
+     },
+     "driver_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver Name"
      }
     },
     "type": "object",
@@ -1897,6 +1908,17 @@
        }
       ],
       "title": "Booking Reference"
+     },
+     "booking_status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Booking Status"
      },
      "conversation_id": {
       "anyOf": [

@@ -114,14 +114,20 @@ and the queue stays empty; the page says so.
 
 ### The acknowledgement check
 
-Two rules, both **before pickup**, both one RED case per booking and rule (deduped by a
-unique key, so re-running adds nothing):
+Four rules, all **before pickup**, one RED case per booking and rule (deduped by a unique
+key, so re-running adds nothing):
 
-* **missing acknowledgement** — pickup in the next 60 minutes and the driver's or the
-  passenger's acknowledgement is missing.
-* **no arrival** — pickup in the next 15 minutes and the driver has not pressed "I've
-  arrived at the pickup point". This is a *separate* fact from acknowledging the trip,
-  which is why it is a second button and a second check.
+| Rule | When | Why it exists |
+| --- | --- | --- |
+| **no driver assigned** | pickup in the next 60 minutes, no driver on the booking | nothing else matters if nobody is driving, and the reminder has no one to go to |
+| **booking not confirmed** | pickup in the next 60 minutes, driver assigned, status still `pending` | a trip about to run that the office never confirmed |
+| **missing acknowledgement** | pickup in the next 60 minutes, driver's or passenger's acknowledgement missing | nobody has said they have the trip |
+| **no arrival** | pickup in the next 15 minutes, no "I've arrived" from the driver | a separate fact from acknowledging, which is why it is a second button |
+
+Only the last two email anyone, and only to people who still owe an action. "No driver"
+has nobody to write to — that is the whole problem — and a pending booking is the office's
+own job, not the customer's. The queue shows each case's booking status, so a
+"no driver" case against a `pending` trip is visible at a glance.
 
 **Substrait has no scheduler.** There is no cron in the manifest and the app is a single
 container, so the check runs when `/admin/cases` is opened, every 5 minutes **while that
@@ -146,7 +152,14 @@ credential; the link expires 2 hours after pickup.
 
 The driver's page also offers **"I've arrived at the pickup point"**, from 30 minutes
 before pickup (the API refuses earlier, so arrival cannot be claimed a day ahead and the
-15-minute rule cannot be silenced).
+15-minute rule cannot be silenced). It names the assigned chauffeur, so the person holding
+the link can see it is for them.
+
+**Reassigning a driver voids the old link.** Changing the driver on the dispatch board
+issues a new token and keeps the old one in `voided_ack_tokens`; the old driver's link says
+*"This trip has been reassigned"* rather than "not valid", and can neither acknowledge nor
+confirm arrival. The new driver starts with no acknowledgement and no arrival time — those
+were facts about the previous driver.
 
 Feedback is triaged **after** the acknowledgement is recorded, so a slow Jev can never
 cost someone their acknowledgement; AMBER/RED feedback raises an `ack` case.

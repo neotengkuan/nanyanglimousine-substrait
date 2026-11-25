@@ -42,6 +42,11 @@ ARRIVAL_WINDOW = timedelta(minutes=15)
 
 RULE_MISSING_ACK = "missing-ack"
 RULE_DRIVER_ARRIVAL = "driver-arrival"
+# At T-60, the two things that make every later rule moot: nobody to drive, and a trip the
+# office never confirmed. Both are checked from the same candidates as the acknowledgement
+# rule, so they cost no extra query.
+RULE_NO_DRIVER = "no-driver"
+RULE_NOT_CONFIRMED = "not-confirmed"
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +73,16 @@ def rules_for(booking: dict, now: datetime) -> list[str]:
         return []
 
     fired: list[str] = []
-    if booking.get("driver_acked_at") is None or booking.get("passenger_acked_at") is None:
+    if not (booking.get("driver_name") or "").strip():
+        # Nothing else matters if nobody is driving: the reminder has no one to go to and
+        # the trip cannot happen. Raised on its own, not alongside the acknowledgement
+        # rule, because acknowledging a trip with no driver is not the problem to chase.
+        fired.append(RULE_NO_DRIVER)
+    elif booking.get("status") == "pending":
+        # Assigned but never confirmed. Also on its own: an unconfirmed trip is the thing
+        # to fix, and its acknowledgements are a consequence of that, not a second job.
+        fired.append(RULE_NOT_CONFIRMED)
+    elif booking.get("driver_acked_at") is None or booking.get("passenger_acked_at") is None:
         fired.append(RULE_MISSING_ACK)
     if pickup_at < now + ARRIVAL_WINDOW and booking.get("driver_arrived_at") is None:
         fired.append(RULE_DRIVER_ARRIVAL)
@@ -78,6 +92,10 @@ def rules_for(booking: dict, now: datetime) -> list[str]:
 def reason_for(rule: str, booking: dict, now: datetime) -> str:
     minutes = max(0, int((booking["pickup_at"] - now).total_seconds() // 60))
     reference = booking.get("reference") or str(booking.get("booking_id", ""))
+    if rule == RULE_NO_DRIVER:
+        return f"no driver assigned — {reference} picks up in {minutes} min"
+    if rule == RULE_NOT_CONFIRMED:
+        return f"booking not confirmed — {reference} picks up in {minutes} min"
     if rule == RULE_DRIVER_ARRIVAL:
         return (
             f"driver has not confirmed arrival — {reference} picks up in {minutes} min"
@@ -129,6 +147,11 @@ RULE_REMINDER = {
     RULE_MISSING_ACK: (reminders.KIND_ACK, "reminder_ack_sent_at"),
     RULE_DRIVER_ARRIVAL: (reminders.KIND_ARRIVAL, "reminder_arrival_sent_at"),
 }
+
+# Rules that raise a case for staff but never email anybody. "No driver" has nobody to
+# write to (that is the whole problem), and a pending booking is the office's own business
+# — the customer asking them to confirm it is the wrong direction.
+NO_REMINDER_RULES = (RULE_NO_DRIVER, RULE_NOT_CONFIRMED)
 
 STAMP_SQL = {
     "reminder_ack_sent_at": "UPDATE bookings SET reminder_ack_sent_at = %s WHERE id = %s",
@@ -215,6 +238,7 @@ async def run(now: datetime | None = None, base_url: str | None = None) -> dict:
                 light="RED",
                 reason=f"staff now: {reason_for(rule, booking, moment)}",
                 booking_reference=booking.get("reference"),
+                booking_status=booking.get("status"),
                 open_key=f"check:{booking['booking_id']}:{rule}",
             )
             if case_id is not None:
@@ -230,6 +254,8 @@ async def run(now: datetime | None = None, base_url: str | None = None) -> dict:
                 )
                 target = existing["id"] if existing else None
 
+            if rule in NO_REMINDER_RULES:
+                continue
             if await _remind(booking, rule, target, moment, base_url,
                              RULE_REMINDER[rule][1]):
                 reminded += 1

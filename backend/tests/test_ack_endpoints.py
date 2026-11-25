@@ -107,6 +107,10 @@ def _serve(monkeypatch, row, acknowledged=(None, None)):
     async def fake_set_light(*a, **k):
         return 1
 
+    async def not_voided(token):
+        return None
+
+    monkeypatch.setattr(acks, "voided_reason", not_voided)
     monkeypatch.setattr(acks, "resolve", fake_resolve)
     monkeypatch.setattr(acks, "acknowledge", fake_acknowledge)
     monkeypatch.setattr(acks, "arrive", fake_arrive)
@@ -128,6 +132,10 @@ def test_an_unknown_token_is_a_404(client, monkeypatch):
     async def fake_resolve(token):
         return None
 
+    async def not_voided(token):
+        return None
+
+    monkeypatch.setattr(acks, "voided_reason", not_voided)
     monkeypatch.setattr(acks, "resolve", fake_resolve)
     assert client.get("/api/ack/" + "x" * 43).status_code == 404
 
@@ -136,6 +144,10 @@ def test_an_unknown_and_a_too_short_token_look_the_same(client, monkeypatch):
     async def fake_resolve(token):
         return None
 
+    async def not_voided(token):
+        return None
+
+    monkeypatch.setattr(acks, "voided_reason", not_voided)
     monkeypatch.setattr(acks, "resolve", fake_resolve)
     unknown = client.get("/api/ack/" + "x" * 43)
     short = client.get("/api/ack/short")

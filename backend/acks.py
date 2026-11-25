@@ -38,7 +38,7 @@ ARRIVE_OPENS = timedelta(minutes=30)
 _BOOKING_FIELDS = """
     b.id AS booking_id, b.reference, b.service_type, b.vehicle_key,
     b.pickup_at, b.pickup_location, b.dropoff_location, b.passengers,
-    b.flight_number, b.status
+    b.flight_number, b.status, b.driver_name
 """
 
 
@@ -90,8 +90,65 @@ async def ensure_tokens(booking_id: int) -> dict[str, str]:
     return {role: tokens[role] for role in ROLES if role in tokens}
 
 
+VOID_REASSIGNED = "reassigned"
+
+
+async def reassign_driver(booking_id: int, previous_driver: str | None) -> str:
+    """Replace the driver's token, and keep the old one so its holder gets a real answer.
+
+    Called when the driver on a booking changes. The old token is moved to
+    `voided_ack_tokens` before the live one is replaced: after this the link in the old
+    driver's WhatsApp says the trip was reassigned, instead of "not a valid link" — which
+    would leave them phoning the office to ask why their link broke.
+
+    The new token has no acknowledgement and no arrival time: those are facts about the
+    previous driver, and carrying them over would tell the office the new driver had
+    confirmed a trip they have never seen.
+    """
+    async with db.cursor() as cur:
+        await cur.execute(
+            "SELECT token FROM booking_acknowledgements WHERE booking_id = %s AND role = 'driver'",
+            (booking_id,),
+        )
+        row = await cur.fetchone()
+        if row is not None:
+            old = str(row["token"] if isinstance(row, dict) else row[0])
+            await cur.execute(
+                """
+                INSERT INTO voided_ack_tokens (token, booking_id, role, driver_name, reason)
+                VALUES (%s, %s, 'driver', %s, %s)
+                ON DUPLICATE KEY UPDATE voided_at = voided_at
+                """,
+                (old, booking_id, previous_driver, VOID_REASSIGNED),
+            )
+        await cur.execute(
+            """
+            UPDATE booking_acknowledgements
+            SET token = %s, acknowledged_at = NULL, arrived_at = NULL, feedback = NULL,
+                feedback_light = NULL
+            WHERE booking_id = %s AND role = 'driver'
+            """,
+            (new_token(), booking_id),
+        )
+    return "reassigned"
+
+
+async def voided_reason(token: str) -> str | None:
+    """Why a token was voided, if it was — 'reassigned' today.
+
+    Deliberately separate from `resolve`: a voided token must never open a booking, but
+    the page still needs to say something more useful than "invalid".
+    """
+    if not token:
+        return None
+    row = await db.fetch_one(
+        "SELECT reason FROM voided_ack_tokens WHERE token = %s", (token,)
+    )
+    return str(row["reason"]) if row else None
+
+
 async def resolve(token: str) -> dict | None:
-    """The booking behind a token, or None if the token is unknown."""
+    """The booking behind a token, or None if the token is unknown or voided."""
     if not token or len(token) < 20:
         # A short or empty value cannot be a minted token; skip the query rather than let
         # a probe shape the response.

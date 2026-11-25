@@ -11,6 +11,7 @@ import {
   whenLabel,
   caseContext,
   contactLabel,
+  bookingStatusLabel,
   jevNumbers,
 } from "../lib/cases.js";
 
@@ -237,6 +238,11 @@ function CaseRow({ item, passcode, onChanged, onAuthError }) {
             {originLabel(item.origin)}
           </span>
           {context && <span className="text-xs text-gold-300">{context}</span>}
+          {bookingStatusLabel(item) && (
+            <span className="pill border-ink-600 bg-ink-800/60 text-bone-300">
+              Booking {bookingStatusLabel(item)}
+            </span>
+          )}
         </div>
         <div className="text-right text-xs text-bone-500">
           <p>{whenLabel(item.created_at)}</p>

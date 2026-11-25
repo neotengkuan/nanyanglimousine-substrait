@@ -330,6 +330,9 @@ class CaseOut(BaseModel):
     contact: str | None
     message: str
     booking_reference: str | None
+    # The booking's status when the case was raised; None for a case with no booking or
+    # from before this column existed.
+    booking_status: str | None = None
     conversation_id: str | None
     intent: str | None
     urgency: float | None
@@ -404,6 +407,9 @@ class AckView(BaseModel):
     # Whether the driver's arrival button should be offered now (T-30 min onward).
     can_arrive: bool
     expired: bool
+    # Whom the office has assigned. A driver should be able to see that the link they hold
+    # is for them — and, if they have been given someone else's, that it is not.
+    driver_name: str | None = None
 
 
 class AckIn(BaseModel):
@@ -857,6 +863,21 @@ async def get_booking(reference: str):
 # under /api/admin, and nothing here is listed in an OpenAPI summary that hints at a list.
 
 
+REASSIGNED_DETAIL = "This trip has been reassigned."
+
+
+async def _ack_refusal(token: str) -> HTTPException | None:
+    """The refusal for a token that must not open a booking, or None to carry on.
+
+    A reassigned link gets its own message. "That link is not valid" would send the old
+    driver round a loop — they know the link worked a minute ago, and the useful thing to
+    tell them is that the trip is no longer theirs.
+    """
+    if await acks.voided_reason(token) == acks.VOID_REASSIGNED:
+        return HTTPException(status_code=410, detail=REASSIGNED_DETAIL)
+    return None
+
+
 def _ack_pickup(summary: dict) -> datetime:
     """The pickup as a naive datetime, whichever way the driver gave it back."""
     value = summary["pickup_at"]
@@ -873,6 +894,9 @@ def _ack_pickup(summary: dict) -> datetime:
 async def get_acknowledgement(token: str):
     """The booking behind an acknowledgement link, or a clear refusal."""
     _require_db()
+    refusal = await _ack_refusal(token)
+    if refusal is not None:
+        raise refusal
     summary = await acks.resolve(token)
     if summary is None:
         # Same shape for unknown and too-short tokens: a prober learns only "not usable".
@@ -897,6 +921,7 @@ async def get_acknowledgement(token: str):
         arrived_at=summary["arrived_at"],
         can_arrive=summary["role"] == "driver" and acks.arrival_open(pickup_at),
         expired=False,
+        driver_name=summary.get("driver_name"),
     )
 
 
@@ -904,6 +929,9 @@ async def get_acknowledgement(token: str):
 async def submit_acknowledgement(token: str, body: AckIn):
     """Record an acknowledgement (and optional feedback) or the driver's arrival."""
     _require_db()
+    refusal = await _ack_refusal(token)
+    if refusal is not None:
+        raise refusal
     summary = await acks.resolve(token)
     if summary is None:
         raise HTTPException(status_code=404, detail="That link is not valid.")
@@ -1652,12 +1680,24 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate):
 
     # MySQL reports 0 affected rows when the UPDATE is a no-op (same values), so
     # existence is decided by the read-back, not by the affected count.
-    existing = await db.fetch_one("SELECT id FROM bookings WHERE id = %s", (booking_id,))
+    existing = await db.fetch_one(
+        "SELECT id, driver_name FROM bookings WHERE id = %s", (booking_id,)
+    )
     if existing is None:
         raise HTTPException(status_code=404, detail="Booking not found.")
 
     args.append(booking_id)
     await db.execute(f"UPDATE bookings SET {', '.join(sets)} WHERE id = %s", tuple(args))
+
+    # A different driver means a different person holding the link. Reassigning the token
+    # is what stops the old driver acknowledging — or worse, marking themselves arrived —
+    # for a trip that is no longer theirs. Compared after stripping, so saving the form
+    # with the same name does not rotate a link that was already sent.
+    before = (existing.get("driver_name") or "").strip()
+    after = (body.driver_name or "").strip() if body.driver_name is not None else before
+    if body.driver_name is not None and after != before:
+        await acks.reassign_driver(booking_id, before or None)
+
     row = await db.fetch_one("SELECT * FROM bookings WHERE id = %s", (booking_id,))
     return _row_to_booking(row)
 

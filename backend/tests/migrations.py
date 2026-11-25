@@ -33,8 +33,17 @@ def migration(name: str) -> list[str]:
     return statements((MIGRATIONS / name).read_text(encoding="utf-8"))
 
 
+def _version(path: Path) -> int:
+    """The number in V<n>__name.sql. Sorted numerically: "V10" comes after "V9", not
+    after "V1" (a plain sort of the filenames puts it there, which the gap test caught)."""
+    return int(path.name[1:].split("__")[0])
+
+
 def all_migrations() -> dict[str, list[str]]:
-    return {p.name: statements(p.read_text(encoding="utf-8")) for p in sorted(MIGRATIONS.glob("V*.sql"))}
+    return {
+        p.name: statements(p.read_text(encoding="utf-8"))
+        for p in sorted(MIGRATIONS.glob("V*.sql"), key=_version)
+    }
 
 
 def assert_oceanbase_safe(name: str) -> list[str]:

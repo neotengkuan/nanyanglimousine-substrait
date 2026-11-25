@@ -108,3 +108,15 @@ export function contactLabel(c, now = new Date()) {
 }
 
 export const CONTACT_GRACE = CONTACT_GRACE_MINUTES;
+
+
+// The booking's status when the case was raised, e.g. "Pending" or "Confirmed".
+//
+// A "booking not confirmed" or "no driver assigned" case is much easier to act on when the
+// status is visible next to it, and a case with no booking has nothing to show.
+export function bookingStatusLabel(c) {
+  if (!c.booking_status) return "";
+  const known = { pending: "Pending", confirmed: "Confirmed", in_progress: "In progress",
+                  completed: "Completed", cancelled: "Cancelled" };
+  return known[c.booking_status] ?? c.booking_status;
+}

@@ -43,6 +43,12 @@ function Summary({ view }) {
           {view.vehicle_name} · {serviceLabel(view.service_type)}
         </dd>
       </div>
+      {view.driver_name && (
+        <div>
+          <dt className="text-xs uppercase tracking-wide text-bone-500">Chauffeur</dt>
+          <dd className="text-bone-100">{view.driver_name}</dd>
+        </div>
+      )}
       {view.flight_number && (
         <div>
           <dt className="text-xs uppercase tracking-wide text-bone-500">Flight</dt>
@@ -75,7 +81,10 @@ export default function AckPage() {
       .then((v) => alive && (setView(v), setState(v.expired ? "expired" : "ready")))
       .catch((e) => {
         if (!alive) return;
-        if (e.status === 410) setState("expired");
+        if (e.status === 410) {
+          // 410 is both "expired" and "reassigned"; the server's message says which.
+          setState(String(e.message || "").includes("reassigned") ? "reassigned" : "expired");
+        }
         else if (e.status === 404) setState("missing");
         else {
           setError(e.message);
@@ -96,8 +105,9 @@ export default function AckPage() {
       setDone(result);
       setView((v) => (v ? { ...v, acknowledged_at: result.acknowledged_at } : v));
     } catch (err) {
-      if (err.status === 410) setState("expired");
-      else setError(err.message);
+      if (err.status === 410) {
+        setState(String(err.message || "").includes("reassigned") ? "reassigned" : "expired");
+      } else setError(err.message);
     } finally {
       setBusy(false);
     }
@@ -122,6 +132,23 @@ export default function AckPage() {
     return (
       <div className="flex justify-center py-32">
         <Spinner className="h-7 w-7 text-gold-400" />
+      </div>
+    );
+  }
+
+  if (state === "reassigned") {
+    return (
+      <div className="mx-auto max-w-lg px-5 py-20">
+        <div className="card p-7 text-center">
+          <h1 className="display text-2xl font-semibold text-bone-50">
+            This trip has been reassigned
+          </h1>
+          <p className="mt-2 text-sm text-bone-500">
+            You are no longer the driver on this booking, so this link no longer works.
+            The office will send the new driver their own link. If you think this is a
+            mistake, please contact us.
+          </p>
+        </div>
       </div>
     );
   }

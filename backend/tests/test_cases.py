@@ -69,7 +69,7 @@ async def test_create_case_returns_the_new_id(cursor):
     sql, args = cursor.executed[0]
     assert "INSERT INTO cases" in sql
     assert "'new'" in sql, "every new case starts in the new state"
-    assert args[0] == "chat" and args[9] == "RED"
+    assert args[0] == "chat" and args[10] == "RED", "origin and light in the insert"
 
 
 @pytest.mark.asyncio

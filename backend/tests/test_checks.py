@@ -22,7 +22,8 @@ NOW = datetime(2026, 11, 25, 18, 0)
 
 
 def booking(minutes_from_now=30, driver_acked=False, passenger_acked=False,
-            driver_arrived=False, status="confirmed", booking_id=7, reference="NL-ABC123"):
+            driver_arrived=False, status="confirmed", booking_id=7, reference="NL-ABC123",
+            driver_name="Ravi Kumar"):
     return {
         "booking_id": booking_id,
         "reference": reference,
@@ -33,7 +34,7 @@ def booking(minutes_from_now=30, driver_acked=False, passenger_acked=False,
         "driver_arrived_at": NOW if driver_arrived else None,
         # Columns the real candidate query returns; reminders read them.
         "pickup_location": "Marina Bay Sands", "dropoff_location": "Raffles Hotel",
-        "vehicle_key": "toyota_alphard_vellfire", "driver_name": "Ravi Kumar",
+        "vehicle_key": "toyota_alphard_vellfire", "driver_name": driver_name,
         "driver_email": None, "customer_email": None,
         "reminder_ack_sent_at": None, "reminder_arrival_sent_at": None,
     }
@@ -202,3 +203,72 @@ async def test_no_bookings_means_no_cases(monkeypatch, written):
     monkeypatch.setattr(checks.db, "fetch_all", fake_all)
     assert (await checks.run(NOW))["created"] == 0
     assert written == []
+
+# ------------------------------------------------- no driver / not confirmed (T-60)
+
+def test_no_driver_is_its_own_rule_and_not_an_acknowledgement_case():
+    """A trip with nobody driving is the problem; chasing acknowledgements is not."""
+    fired = checks.rules_for(booking(driver_name=None), NOW)
+    assert fired == ["no-driver"]
+
+
+def test_no_driver_raises_even_when_both_acknowledged():
+    fired = checks.rules_for(
+        booking(driver_name=None, driver_acked=True, passenger_acked=True), NOW)
+    assert fired == ["no-driver"], "acknowledging a trip with no driver does not fix it"
+
+
+def test_a_pending_booking_is_its_own_rule_with_a_driver_assigned():
+    fired = checks.rules_for(booking(status="pending"), NOW)
+    assert fired == ["not-confirmed"]
+
+
+def test_a_pending_booking_with_no_driver_reports_the_driver_first():
+    """One thing to fix at a time: no driver is the blocking problem."""
+    assert checks.rules_for(booking(status="pending", driver_name=None), NOW) == ["no-driver"]
+
+
+def test_an_empty_driver_name_counts_as_no_driver():
+    for value in ("", "   ", None):
+        assert checks.rules_for(booking(driver_name=value), NOW) == ["no-driver"], repr(value)
+
+
+def test_the_reasons_say_what_to_do():
+    b = booking(driver_name=None)
+    assert "no driver assigned" in checks.reason_for("no-driver", b, NOW)
+    assert "NL-ABC123" in checks.reason_for("no-driver", b, NOW)
+    p = booking(status="pending")
+    assert "booking not confirmed" in checks.reason_for("not-confirmed", p, NOW)
+
+
+def test_neither_new_rule_emails_anyone(monkeypatch, written):
+    """No driver means nobody to write to, and a pending booking is the office's own job."""
+    monkeypatch.setattr(checks.reminders, "send", _explode)
+    rows = [booking(driver_name=None, booking_id=1, reference="NL-A"),
+            booking(status="pending", booking_id=2, reference="NL-B")]
+    _stub_candidates(monkeypatch, rows)
+
+    result = await_run(NOW)
+    assert result["created"] == 2
+    assert result["reminded"] == 0
+
+
+def test_the_case_records_the_booking_status(monkeypatch, written):
+    _stub_candidates(monkeypatch, [booking(status="pending")])
+    await_run(NOW)
+    assert written[0]["booking_status"] == "pending"
+
+
+async def _explode(*a, **k):
+    raise AssertionError("no reminder should be sent for this rule")
+
+
+def _stub_candidates(monkeypatch, rows):
+    async def fake_all(sql, args=()):
+        return rows
+    monkeypatch.setattr(checks.db, "fetch_all", fake_all)
+
+
+def await_run(now):
+    import asyncio
+    return asyncio.run(checks.run(now, "https://x"))
