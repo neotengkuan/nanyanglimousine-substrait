@@ -543,14 +543,34 @@ def _iso(value) -> str:
 def _base_url(request: Request) -> str:
     """The site's own origin, for links the app hands out.
 
-    APP_BASE_URL wins when set (so a WhatsApp message built later still has the right
-    host), otherwise the request's forwarded host is used — the ingress sets it, and
-    guessing a hostname would produce links that look right and go nowhere.
+    APP_BASE_URL wins when set. Otherwise the request's host is used, with the scheme
+    taken from the ingress's `X-Forwarded-Proto`.
+
+    The scheme cannot come from `request.base_url`: TLS ends at the ingress, so the app
+    sees plain HTTP and would hand out `http://` links for an HTTPS site — which browsers
+    block as mixed content and which WhatsApp renders as an insecure link. Found on the
+    first deploy: the links came back `http://`. Default to https, because every
+    environment this runs in is served over TLS.
     """
     configured = (os.getenv("APP_BASE_URL") or "").strip().rstrip("/")
     if configured:
         return configured
-    return str(request.base_url).rstrip("/")
+
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
+    scheme = proto if proto in ("http", "https") else "https"
+    host = request.headers.get("x-forwarded-host") or request.url.hostname or ""
+    port = request.headers.get("x-forwarded-port")
+
+    host = (host or "").split(",")[0].strip()
+    if not host:
+        # Last resort: the ASGI server's own idea, which is still better than nothing.
+        return str(request.base_url).rstrip("/")
+
+    # A forwarded port that is not the scheme's default has to survive; 80/443 are implied.
+    default_port = "443" if scheme == "https" else "80"
+    if port and port != default_port and ":" not in host:
+        host = f"{host}:{port}"
+    return f"{scheme}://{host}"
 
 
 def _vehicle_name(key: str) -> str:

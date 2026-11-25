@@ -328,12 +328,76 @@ def test_links_for_a_missing_booking_are_a_404(client, monkeypatch, admin):
     assert client.get("/api/admin/cases/booking/999/links", headers=admin).status_code == 404
 
 
-def test_the_configured_base_url_wins_over_the_request_host(monkeypatch):
+class FakeRequest:
+    """A request as the app sees it behind the ingress: plain HTTP, forwarded headers."""
+
+    def __init__(self, headers=None, hostname="internal-backend"):
+        self.headers = headers or {}
+
+        class Url:
+            pass
+
+        url = Url()
+        url.hostname = hostname
+        self.url = url
+        self.base_url = "http://internal-backend:8000/"
+
+
+def test_the_configured_base_url_wins(monkeypatch):
     import main
 
     monkeypatch.setenv("APP_BASE_URL", "https://nanyang.example/")
-
-    class FakeRequest:
-        base_url = "http://internal:8000/"
-
     assert main._base_url(FakeRequest()) == "https://nanyang.example"
+
+
+def test_links_are_https_even_though_the_app_sees_http(monkeypatch):
+    """Found live: TLS ends at the ingress, so request.base_url said http:// and every
+    acknowledgement link the app handed out would be blocked as mixed content."""
+    import main
+
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
+    request = FakeRequest(headers={
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": "nanyang-limousine.dev.sctp-dsai-2.apps.pluto.substrait.build",
+    })
+    assert main._base_url(request) == (
+        "https://nanyang-limousine.dev.sctp-dsai-2.apps.pluto.substrait.build"
+    )
+
+
+def test_a_forwarded_https_default_port_is_dropped(monkeypatch):
+    import main
+
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
+    request = FakeRequest(headers={
+        "x-forwarded-proto": "https", "x-forwarded-host": "example.sg", "x-forwarded-port": "443",
+    })
+    assert main._base_url(request) == "https://example.sg"
+
+
+def test_a_non_default_port_is_kept(monkeypatch):
+    import main
+
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
+    request = FakeRequest(headers={
+        "x-forwarded-proto": "https", "x-forwarded-host": "example.sg", "x-forwarded-port": "8443",
+    })
+    assert main._base_url(request) == "https://example.sg:8443"
+
+
+def test_without_forwarded_headers_it_still_says_https(monkeypatch):
+    import main
+
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
+    assert main._base_url(FakeRequest(hostname="example.sg")) == "https://example.sg"
+
+
+def test_a_comma_separated_forwarded_value_takes_the_first(monkeypatch):
+    import main
+
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
+    request = FakeRequest(headers={
+        "x-forwarded-proto": "https, http",
+        "x-forwarded-host": "example.sg, proxy.internal",
+    })
+    assert main._base_url(request) == "https://example.sg"
