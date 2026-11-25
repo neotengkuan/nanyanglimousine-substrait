@@ -1106,6 +1106,10 @@ async def chat_turn(body: ChatIn, background: BackgroundTasks):
                 else "There were no details saved for that number, so there was nothing to delete."
             )
 
+    # Whether this turn's customer message held an ambiguous date, which needs reading
+    # back before a booking can be made. Computed once, from the message that prompted it.
+    latest_user_ambiguous = chat.has_ambiguous_date(latest_user)
+
     # Tool loop. The first pass lets the model act; if it acted, the request is re-sent so
     # it can phrase the result. Each tool may run at most once per turn: a second
     # create_booking in one turn is a duplicate, which happened before this guard.
@@ -1180,6 +1184,34 @@ async def chat_turn(body: ChatIn, background: BackgroundTasks):
                         "tool_call_id": f"call_{i}",
                         "content": json.dumps(result),
                     })
+                    continue
+
+                # The date guard. When the customer said something that could be read two
+                # ways ("next Friday", "the 27th"), the reply must state the exact date
+                # before a booking may be created. A prompt instruction alone would be a
+                # wish — the model can skip it — so the call is refused here and the model
+                # is told why, which makes it say the date in its next reply.
+                pickup_value = str(call.arguments.get("pickup_at") or "")
+                if (
+                    latest_user_ambiguous
+                    and not chat.states_date(reply.text or "", pickup_value)
+                ):
+                    result = {
+                        "ok": False,
+                        "needs_date_confirmation": True,
+                        "error": (
+                            "the customer's date could be read more than one way. Do NOT "
+                            "book it yet: reply stating the exact date you would use "
+                            '(e.g. "Friday 27 Nov — is that right?") and ask them to '
+                            "confirm. Create the booking once they agree."
+                        ),
+                    }
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": f"call_{i}",
+                        "content": json.dumps(result),
+                    })
+                    acted.discard("create_booking")   # it did not happen; allow it next turn
                     continue
 
                 try:

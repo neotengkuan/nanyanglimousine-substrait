@@ -1381,3 +1381,176 @@ async def _fake_create(body):
 
 async def _no_summary(reference):
     return None
+
+
+# --------------------------------------- ambiguous dates must be read back before booking
+
+@pytest.mark.parametrize("text", [
+    "next Friday at 9am",
+    "this Friday",
+    "coming Monday morning",
+    "the 27th please",
+    "27 November",
+    "end of the month",
+    "next week",
+])
+def test_ambiguous_dates_are_recognised(text):
+    import chat
+    assert chat.has_ambiguous_date(text) is True
+
+
+@pytest.mark.parametrize("text", [
+    "tomorrow at 9am",
+    "2026-11-27T09:00",
+    "Friday please",           # no "next"/"this", and no bare day
+    "how much to the airport",
+    "",
+])
+def test_unambiguous_messages_are_not_flagged(text):
+    import chat
+    assert chat.has_ambiguous_date(text) is False
+
+
+@pytest.mark.parametrize("reply", [
+    "Friday 27 Nov — is that right?",
+    "So that's 27 November 2026, confirm?",
+    "Booking for 27/11 — yes?",
+    "2026-11-27 at 9am, is that correct?",
+])
+def test_stating_the_date_is_recognised(reply):
+    import chat
+    assert chat.states_date(reply, "2026-11-27T09:00:00") is True
+
+
+@pytest.mark.parametrize("reply", [
+    "Sure, I'll book that for you.",
+    "Saturday 28 Nov — is that right?",     # the wrong day
+    "",
+])
+def test_not_stating_the_date_is_not_recognised(reply):
+    import chat
+    assert chat.states_date(reply, "2026-11-27T09:00:00") is False
+
+
+def test_a_booking_is_refused_until_the_date_is_confirmed(monkeypatch):
+    """The guard: the model must say the date before create_booking is allowed."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+    made = []
+
+    async def fake_create(body):
+        made.append(body)
+        return main.BookingCreated(
+            reference="NL-REFUSE", status="pending", quoted_total_cents=8500,
+            currency="SGD", pickup_at="2026-11-27T09:00:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="point_to_point", cross_border=False, staff_confirmation="x")
+
+    monkeypatch.setattr(main, "create_booking", fake_create)
+
+    calls = {"n": 0}
+
+    async def model(messages, *, allow_tools=True):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            # Goes straight to booking without saying the date — exactly what must fail.
+            return chat.ModelReply(text="", tool_calls=[chat.ToolCall("create_booking", {
+                "customer_name": "Amelia Tan", "customer_phone": "+65 9123 4001",
+                "service_type": "point_to_point", "vehicle_key": "toyota_alphard_vellfire",
+                "pickup_at": "2026-11-27T09:00:00", "pickup_location": "Changi T3"})])
+        return chat.ModelReply(text="Friday 27 Nov — is that right?")
+
+    monkeypatch.setattr(chat, "call_model", model)
+    monkeypatch.setattr(chat, "ask_jev", None, raising=False)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    import jev
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: None)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "I need a car next Friday at 9am"}],
+        "conversation_id": "c-amb",
+    }).json()
+
+    assert made == [], "no booking while the date is unconfirmed"
+    assert "Friday 27 Nov" in body["reply"]
+    assert body["booking"] is None
+
+    # And the model was told why, so its next reply states the date.
+    assert calls["n"] >= 2
+
+
+def test_the_booking_goes_through_once_the_date_is_stated(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+    made = []
+
+    async def fake_create(body):
+        made.append(body)
+        return main.BookingCreated(
+            reference="NL-OK27", status="pending", quoted_total_cents=8500,
+            currency="SGD", pickup_at="2026-11-27T09:00:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="point_to_point", cross_border=False, staff_confirmation="x")
+
+    monkeypatch.setattr(main, "create_booking", fake_create)
+
+    async def model(messages, *, allow_tools=True):
+        # States the date AND books in the same turn — the confirmed shape.
+        return chat.ModelReply(text="Friday 27 Nov — is that right? Booking it now.", tool_calls=[
+            chat.ToolCall("create_booking", {
+                "customer_name": "Amelia Tan", "customer_phone": "+65 9123 4001",
+                "service_type": "point_to_point", "vehicle_key": "toyota_alphard_vellfire",
+                "pickup_at": "2026-11-27T09:00:00", "pickup_location": "Changi T3"})])
+
+    monkeypatch.setattr(chat, "call_model", model)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    import jev
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: None)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "next Friday at 9am"}],
+        "conversation_id": "c-amb2",
+    }).json()
+    assert len(made) == 1
+    assert body["booking"]["reference"] == "NL-OK27"
+
+
+def test_an_unambiguous_date_books_without_the_guard(monkeypatch):
+    """The guard must not stand in the way of a plainly stated date."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setattr(main.db, "is_ready", lambda: True)
+    made = []
+
+    async def fake_create(body):
+        made.append(body)
+        return main.BookingCreated(
+            reference="NL-PLAIN", status="pending", quoted_total_cents=8500,
+            currency="SGD", pickup_at="2026-11-26T09:00:00",
+            vehicle_name="Toyota Alphard / Vellfire 7 Seater",
+            service_type="point_to_point", cross_border=False, staff_confirmation="x")
+
+    monkeypatch.setattr(main, "create_booking", fake_create)
+
+    async def model(messages, *, allow_tools=True):
+        return chat.ModelReply(text="", tool_calls=[chat.ToolCall("create_booking", {
+            "customer_name": "Amelia Tan", "customer_phone": "+65 9123 4001",
+            "service_type": "point_to_point", "vehicle_key": "toyota_alphard_vellfire",
+            "pickup_at": "2026-11-26T09:00:00", "pickup_location": "Changi T3"})])
+
+    monkeypatch.setattr(chat, "call_model", model)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    import jev
+    monkeypatch.setattr(jev, "ask_jev", lambda *a, **k: None)
+
+    body = TestClient(main.app).post("/api/chat", json={
+        "messages": [{"role": "user", "content": "tomorrow at 9am"}],
+        "conversation_id": "c-plain",
+    }).json()
+    assert len(made) == 1
+    assert body["booking"]["reference"] == "NL-PLAIN"

@@ -62,6 +62,11 @@ Rules you must follow:
 - Every price you mention must be followed by the note that exact quotations depend on
   route, timing, traffic, stops and trip details, and are subject to staff confirmation.
 - Be brief and warm. Ask one question at a time.
+- DATE CONFIRMATION. When the customer states a pickup date that could be read two ways
+  ("next Friday", "this Friday", "the 27th", "end of the month", "tomorrow week"), state
+  the exact date back — "Friday 27 Nov — is that right?" — and wait for them to agree
+  BEFORE calling create_booking. A system guard enforces this: a booking whose pickup_at
+  was not confirmed in your reply is refused and you will be told to confirm it first.
 - When create_booking succeeds, say exactly this phrase verbatim: request received, awaiting staff confirmation
   NEVER describe a booking as "confirmed", "booked" or "complete" — a chat booking starts
   as pending, and staff still confirm the price, vehicle, driver and timing. Saying it is
@@ -704,6 +709,65 @@ async def call_model(
             calls.append(ToolCall(name=fn["name"], arguments=args))
 
     return ModelReply(text=(choice.get("content") or "").strip(), tool_calls=calls)
+
+
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july",
+           "august", "september", "october", "november", "december")
+
+
+def has_ambiguous_date(text: str) -> bool:
+    """Whether the customer's date needs reading back to them before it is booked.
+
+    Covers "next Friday" and its relatives, a bare day of the month, "end of the month",
+    and "the 3rd" style ordinals — the phrasings the live date bug came from. A plain ISO
+    date or "tomorrow at 9am" is not ambiguous once the clock block resolved it.
+    """
+    low = (text or "").lower()
+    if not low.strip():
+        return False
+    # NOTE: a raw string cannot be continued with `+` — the joined literal is compiled as
+    # an ordinary string, so "\b" would become a backspace and the pattern would silently
+    # match nothing. Build the alternatives first, then one r-string.
+    _day = "|".join(_WEEKDAYS)
+    if re.search(rf"\b(next|this|coming|following)\s+(week|month|{_day})\b", low):
+        return True
+    if re.search(r"\b(end of (the )?month|mid[- ]month|next week)\b", low):
+        return True
+    # A bare ordinal day: "the 27th", "on 3rd".
+    if re.search(r"\b(on )?(the )?\d{1,2}(st|nd|rd|th)\b", low):
+        return True
+    # "<month> <day>" without a year, e.g. "27 November" — the year could be either side
+    # of New Year when it is near December.
+    months = "|".join(_MONTHS)
+    if re.search(rf"\b\d{{1,2}}\s+({months})\b", low) and not re.search(r"\b20\d\d\b", low):
+        return True
+    return False
+
+
+def states_date(reply: str, pickup_at: str) -> bool:
+    """Whether `reply` reads the booking's exact date back to the customer.
+
+    Accepts the forms a person would actually write: "27 Nov", "27 November",
+    "Friday 27 Nov", "27/11", "2026-11-27". Deliberately generous — the point is that the
+    customer sees the date, not that the model matches a template.
+    """
+    if not reply or not pickup_at:
+        return False
+    try:
+        when = datetime.fromisoformat(str(pickup_at).replace(" ", "T"))
+    except ValueError:
+        return False
+    day, month = when.day, when.month
+    short = _MONTHS[month - 1][:3]
+    long = _MONTHS[month - 1]
+    candidates = (
+        f"{day} {short}", f"{day} {long}", f"{day:02d} {short}", f"{day:02d} {long}",
+        f"{day}/{month}", f"{day:02d}/{month:02d}",
+        when.strftime("%Y-%m-%d"), when.strftime("%d %b"), when.strftime("%d %B"),
+    )
+    low = reply.lower()
+    return any(c.lower() in low for c in candidates)
 
 
 def clock_block(now: datetime | None = None) -> str:
