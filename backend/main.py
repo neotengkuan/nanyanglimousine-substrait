@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
+import cases
 import chat
 import db
 import knowledge
@@ -297,6 +298,44 @@ class AdminStats(BaseModel):
     trips_today: int
     revenue_today_cents: int
     currency: str
+
+
+class CaseOut(BaseModel):
+    """One row of the staff case queue.
+
+    The Jev numbers are optional because a case whose triage was unavailable has a light
+    and a reason but no opinion behind them (see `triage`).
+    """
+
+    id: int
+    origin: str
+    contact: str | None
+    message: str
+    booking_reference: str | None
+    conversation_id: str | None
+    intent: str | None
+    urgency: float | None
+    mood: float | None
+    send_now: float | None
+    light: str
+    reason: str
+    status: str
+    resolved_at: str | None
+    created_at: str
+    updated_at: str
+
+
+class CaseList(BaseModel):
+    cases: list[CaseOut]
+    # When the acknowledgement check last ran in this process, if it has. The page shows
+    # it so staff can see the queue is not stale; None means "not since this container
+    # started", not "never".
+    last_check: str | None = None
+    triage_configured: bool = True
+
+
+class CaseStatusUpdate(BaseModel):
+    status: str
 
 
 class Me(BaseModel):
@@ -916,6 +955,43 @@ async def chat_turn(body: ChatIn):
 
 
 # ------------------------------------------------------------------- admin routes
+
+
+# The case queue. `last_check` is process-local: Substrait has no scheduler, so the check
+# runs when this page is opened and when staff press the button (see `checks`). It is
+# advisory — the queue is always served, whether or not a check has run here yet.
+_last_check_at: datetime | None = None
+
+
+@app.get("/api/admin/cases", response_model=CaseList, dependencies=[Depends(require_admin)])
+async def admin_cases(status: str | None = None):
+    _require_db()
+    try:
+        rows = await cases.list_cases(status)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return CaseList(
+        cases=[CaseOut(**r) for r in rows],
+        last_check=_iso(_last_check_at) if _last_check_at else None,
+        triage_configured=bool(os.getenv("TYPESAFE_API_KEY", "").strip()),
+    )
+
+
+@app.patch(
+    "/api/admin/cases/{case_id}",
+    response_model=CaseOut,
+    dependencies=[Depends(require_admin)],
+)
+async def admin_update_case(case_id: int, body: CaseStatusUpdate):
+    _require_db()
+    if body.status not in cases.STATUSES:
+        raise HTTPException(status_code=422, detail=f"Unknown status '{body.status}'.")
+    # Existence is decided by the read-back inside set_status, not by an affected-row
+    # count: MySQL reports 0 for a no-op UPDATE (same status twice).
+    updated = await cases.set_status(case_id, body.status)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Case not found.")
+    return CaseOut(**updated)
 
 
 @app.get("/api/admin/stats", response_model=AdminStats, dependencies=[Depends(require_admin)])

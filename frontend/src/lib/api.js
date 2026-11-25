@@ -78,4 +78,10 @@ export const api = {
     request("/admin/customer-memory/purge", { method: "POST", passcode }),
   adminUpdate: (passcode, id, payload) =>
     request(`/admin/bookings/${id}`, { method: "PATCH", body: payload, passcode }),
+
+  // Staff case queue. "open" is the default view (new + in progress).
+  adminCases: (passcode, status) =>
+    request(`/admin/cases${status && status !== "open" ? `?status=${status}` : ""}`, { passcode }),
+  adminCaseStatus: (passcode, id, status) =>
+    request(`/admin/cases/${id}`, { method: "PATCH", body: { status }, passcode }),
 };

@@ -5,6 +5,7 @@ import { Header, Footer } from "./components/Layout.jsx";
 import HomePage from "./pages/HomePage.jsx";
 import TrackPage from "./pages/TrackPage.jsx";
 import AdminPage from "./pages/AdminPage.jsx";
+import CasesPage from "./pages/CasesPage.jsx";
 import CrossBorderPage from "./pages/CrossBorderPage.jsx";
 import ChatPage from "./pages/ChatPage.jsx";
 import { Spinner } from "./components/ui.jsx";
@@ -64,6 +65,8 @@ export default function App() {
     page = <CrossBorderPage {...crossBorder} />;
   } else if (path === "/admin") {
     page = <AdminPage />;
+  } else if (path === "/admin/cases") {
+    page = <CasesPage />;
   } else if (path === "/chat") {
     page = <ChatPage navigate={navigate} company={company} />;
   } else if (!fleet || !company || !policy) {

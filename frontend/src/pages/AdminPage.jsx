@@ -3,10 +3,10 @@ import { api } from "../lib/api.js";
 import { formatTime, formatDate, money, hoursLabel, statusMeta } from "../lib/format.js";
 import { serviceLabel } from "../lib/labels.js";
 import { StatusPill, StatTile, Notice, Spinner, EmptyState } from "../components/ui.jsx";
+import { PASSCODE_KEY, PasscodeGate } from "../components/PasscodeGate.jsx";
 import { UsersIcon } from "../components/Icons.jsx";
-import { LockIcon, RefreshIcon, SearchIcon, ClockIcon, PinIcon, PhoneIcon, CarIcon } from "../components/Icons.jsx";
+import { RefreshIcon, SearchIcon, ClockIcon, PinIcon, PhoneIcon, CarIcon } from "../components/Icons.jsx";
 
-const PASSCODE_KEY = "nl_admin_passcode";
 const TABS = ["all", "pending", "confirmed", "in_progress", "completed", "cancelled"];
 
 const NEXT_ACTION = {
@@ -14,58 +14,6 @@ const NEXT_ACTION = {
   confirmed: { to: "in_progress", label: "Dispatch" },
   in_progress: { to: "completed", label: "Complete" },
 };
-
-function PasscodeGate({ onUnlock, initialError = "" }) {
-  const [code, setCode] = useState("");
-  const [error, setError] = useState(initialError);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await api.adminVerify(code);
-      onUnlock(code);
-    } catch (err) {
-      setError(err.status === 503 ? err.message : "Incorrect passcode.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="mx-auto max-w-sm px-5 py-20">
-      <div className="card p-7">
-        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-ink-700 bg-ink-950/60 text-gold-400">
-          <LockIcon className="h-5 w-5" />
-        </div>
-        <h1 className="display mt-4 text-center text-2xl font-semibold text-bone-50">Dispatch board</h1>
-        <p className="mt-1 text-center text-sm text-bone-500">Staff access only.</p>
-        <form onSubmit={submit} className="mt-6 space-y-3">
-          <div>
-            <label htmlFor="passcode" className="label">
-              Passcode
-            </label>
-            <input
-              id="passcode"
-              type="password"
-              autoFocus
-              autoComplete="current-password"
-              className="field"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-            />
-          </div>
-          {error && <Notice kind="error">{error}</Notice>}
-          <button type="submit" disabled={busy || !code} className="btn-gold w-full">
-            {busy ? <Spinner className="h-4 w-4" /> : "Unlock"}
-          </button>
-        </form>
-      </div>
-    </div>
-  );
-}
 
 function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
   const [busy, setBusy] = useState(false);
@@ -412,6 +360,7 @@ export default function AdminPage() {
   if (!verified) {
     return (
       <PasscodeGate
+        title="Dispatch board"
         initialError={error}
         onUnlock={(code) => {
           setError("");

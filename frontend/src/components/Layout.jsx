@@ -11,6 +11,7 @@ export function Header({ navigate, path, company }) {
     { to: "/chat", label: "Chat" },
     { to: "/cross-border", label: "Cross-border" },
     { to: "/admin", label: "Dispatch" },
+    { to: "/admin/cases", label: "Cases" },
   ];
 
   // The company name carries a "class demo" tag — the app is a demonstration build, not
