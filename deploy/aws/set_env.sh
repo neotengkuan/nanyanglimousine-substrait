@@ -50,6 +50,7 @@ old() { [ -f "$1" ] && grep -E "^$2=" "$1" | head -1 | cut -d= -f2- | sed -e "s/
 DB_ROOT_PASSWORD="$(old .env DB_ROOT_PASSWORD)"; [ -n "$DB_ROOT_PASSWORD" ] || DB_ROOT_PASSWORD="$(random_hex)"
 DB_PASSWORD="$(old .env DB_PASSWORD)";           [ -n "$DB_PASSWORD" ]      || DB_PASSWORD="$(random_hex)"
 CHECK_TOKEN="$(old app.env CHECK_TOKEN)";        [ -n "$CHECK_TOKEN" ]      || CHECK_TOKEN="$(random_hex)"
+INTAKE_TOKEN="$(old app.env INTAKE_TOKEN)";      [ -n "$INTAKE_TOKEN" ]     || INTAKE_TOKEN="$(random_hex)"
 
 cat > .env <<ENVFILE
 APP_DOMAIN=$APP_DOMAIN
@@ -61,6 +62,7 @@ ENVFILE
 cat > app.env <<ENVFILE
 ADMIN_PASSCODE='$ADMIN_PASSCODE'
 CHECK_TOKEN='$CHECK_TOKEN'
+INTAKE_TOKEN='$INTAKE_TOKEN'
 GMAIL_USER='$GMAIL_USER'
 GMAIL_APP_PASSWORD='$GMAIL_APP_PASSWORD'
 OWNER_EMAIL='$OWNER_EMAIL'
@@ -72,5 +74,5 @@ ENVFILE
 
 chmod 600 .env app.env
 echo
-echo "Saved: .env and app.env (readable by this user only). CHECK_TOKEN and the database passwords were generated."
+echo "Saved: .env and app.env (readable by this user only). CHECK_TOKEN, INTAKE_TOKEN and the database passwords were generated (or kept from before)."
 echo "DATABASE_URL, APP_URL and APP_BASE_URL are built from these inside docker-compose.prod.yml."

@@ -38,6 +38,7 @@ import cases_chat
 import chat
 import checks
 import db
+import intake
 import knowledge
 import notify
 import pricing
@@ -62,6 +63,9 @@ app = FastAPI(
     version="2.0.0",
     description=knowledge.knowledge()["business_profile"]["summary_en"],
 )
+
+# Bookings sent by the website's AI chat, behind INTAKE_TOKEN (see intake.py).
+app.include_router(intake.router)
 
 ADMIN_PASSCODE = os.getenv("ADMIN_PASSCODE", "")
 
