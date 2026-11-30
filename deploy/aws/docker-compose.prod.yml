@@ -1,0 +1,76 @@
+# Production setup for the booking app on one small AWS Lightsail server.
+# Run every command from deploy/aws/ :   docker compose -f docker-compose.prod.yml --env-file .env up -d
+#
+# Three boxes:
+#   db       MySQL 8 (stands in for OceanBase, as in the local docker-compose.yml)
+#   backend  the FastAPI app, built from cicd/Dockerfile.backend, unchanged
+#   web      Caddy: serves frontend/dist, passes /api and /health to the backend, and gets the HTTPS certificate
+#
+# Two settings files, both made by set_env.sh and both kept OUT of git:
+#   .env      values used inside this file (domain name, database passwords)
+#   app.env   the backend's own secrets (passcode, tokens, keys)
+
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    # Sized for a 1 GB server.
+    command: >
+      --performance-schema=OFF
+      --innodb-buffer-pool-size=128M
+      --max-connections=40
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: app
+      MYSQL_USER: app
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    # No "ports:" on purpose: the database is reachable only from the other two boxes.
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: cicd/Dockerfile.backend
+    restart: unless-stopped
+    env_file:
+      - app.env
+    environment:
+      DATABASE_URL: mysql://app:${DB_PASSWORD}@db:3306/app
+      APP_URL: https://${APP_DOMAIN}
+      APP_BASE_URL: https://${APP_DOMAIN}
+    depends_on:
+      db:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    expose:
+      - "8000"
+
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../frontend/dist:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+
+volumes:
+  dbdata:
+  caddy_data:
+  caddy_config:

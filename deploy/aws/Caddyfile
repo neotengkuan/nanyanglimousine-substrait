@@ -1,0 +1,20 @@
+# Caddy asks Let's Encrypt for the HTTPS certificate by itself, once the domain name points at this server.
+{$APP_DOMAIN} {
+	encode gzip
+
+	# The API and the readiness check go to the FastAPI backend.
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	handle /health {
+		reverse_proxy backend:8000
+	}
+
+	# Everything else is the React site. Unknown paths (for example /track or /ack/<token>)
+	# fall back to index.html so the page router can handle them.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

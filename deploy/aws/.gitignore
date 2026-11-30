@@ -1,0 +1,5 @@
+# Secrets and customer data never go to GitHub.
+.env
+app.env
+private/
+*.sql
