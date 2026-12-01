@@ -77,3 +77,11 @@ option, stop and report the first error line. The fallback is to build the table
 | 12 | Restart the server | All three boxes come back by themselves and the data is still there |
 
 Clean up test bookings by their exact booking reference, never by name.
+
+## Updates from GitHub (since 1 Dec 2026)
+
+The server is a git working copy of this repository. `server_sync_install.sh` (installed once with
+`setup_phone_sync.sh` from the laptop) checks GitHub every 5 minutes and rebuilds only what changed: the web
+pages, the database scripts (Flyway), the backend, and the triage crew from `neotengkuan/jev-triage`
+(`crew.nanyanglimousine.com`). The log is `/var/log/nanyang-app-sync.log`; run a sync by hand with
+`sudo nanyang-app-sync`. Settings files stay untouched because they are not in git.

@@ -18,3 +18,11 @@
 		file_server
 	}
 }
+
+# The triage crew pages (jev-triage). No compression here: the pages stream their trace line by line
+# (server-sent events), and flushing at once keeps each line appearing as it is written.
+{$CREW_DOMAIN} {
+	reverse_proxy crew:8000 {
+		flush_interval -1
+	}
+}
