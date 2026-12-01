@@ -33,7 +33,7 @@ mv .env.new .env && rm -f .env.bak
 echo "Staff login saved for user '$U'. Web server restarted."
 
 sleep 4
-DOMAIN=$(grep '^CREW_DOMAIN=' .env | cut -d= -f2-); DOMAIN=${DOMAIN:-crew.nanyanglimousine.com}
+DOMAIN=$(grep '^CREW_DOMAIN=' .env 2>/dev/null | cut -d= -f2- || true); DOMAIN=${DOMAIN:-crew.nanyanglimousine.com}
 NO=$(curl -s -o /dev/null -w '%{http_code}' "https://$DOMAIN/api/triage/config" || true)
 YES=$(printf 'user = "%s:%s"\n' "$U" "$P" | curl -s -K - -o /dev/null -w '%{http_code}' "https://$DOMAIN/api/triage/config" || true)
 echo "Check: without the password the page answers $NO (should be 401); with it, $YES (should be 200)."
