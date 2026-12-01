@@ -22,12 +22,24 @@ NEW_JEV=$(git -C "$JEV" rev-parse origin/main); OLD_JEV=$(cat "$STATE/jev" 2>/de
 cd "$APP/deploy/aws"
 C=(docker compose -f docker-compose.prod.yml --env-file .env --profile crew)
 
+# The crew's booking lookup token: made here once, shared by the backend and the crew through app.env.
+if [ -f app.env ] && ! grep -q '^CREW_LOOKUP_TOKEN=.' app.env; then
+  (umask 077; sed -i '/^CREW_LOOKUP_TOKEN=/d' app.env; echo "CREW_LOOKUP_TOKEN=$(openssl rand -hex 24)" >> app.env)
+  log "made CREW_LOOKUP_TOKEN"
+fi
+
 if [ "$NEW_APP" != "$OLD_APP" ]; then
   FRONT=yes
   if [ "$OLD_APP" != none ] && git -C "$APP" cat-file -e "$OLD_APP" 2>/dev/null \
      && [ -f "$APP/frontend/dist/index.html" ] \
      && [ -z "$(git -C "$APP" diff --name-only "$OLD_APP" "$NEW_APP" -- frontend)" ]; then FRONT=no; fi
   git -C "$APP" reset -q --hard origin/main
+  # A web-server settings mistake must never take the booking site down: check first, and go back if wrong.
+  if ! "${C[@]}" run --rm --no-deps -T web caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/tmp/caddy-check.log 2>&1 </dev/null; then
+    log "web server settings in ${NEW_APP:0:7} are invalid; staying on the previous version (see /tmp/caddy-check.log)"
+    [ "$OLD_APP" != none ] && git -C "$APP" reset -q --hard "$OLD_APP"
+    exit 1
+  fi
   log "booking app at ${NEW_APP:0:7} (web pages rebuilt: $FRONT)"
   if [ "$FRONT" = yes ]; then
     docker run --rm -v "$APP/frontend:/app" -w /app node:22-alpine \

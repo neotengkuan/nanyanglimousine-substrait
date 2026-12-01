@@ -22,7 +22,16 @@
 # The triage crew pages (jev-triage). No compression here: the pages stream their trace line by line
 # (server-sent events), and flushing at once keeps each line appearing as it is written.
 {$CREW_DOMAIN} {
-	reverse_proxy crew:8000 {
-		flush_interval -1
+	# Only the health check is open; every page needs the staff login (set_crew_login.sh).
+	handle /health {
+		reverse_proxy crew:8000
+	}
+	handle {
+		basic_auth {
+			{$CREW_LOGIN_USER} {$CREW_LOGIN_HASH}
+		}
+		reverse_proxy crew:8000 {
+			flush_interval -1
+		}
 	}
 }

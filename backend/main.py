@@ -39,6 +39,7 @@ import chat
 import checks
 import db
 import intake
+import triage_feed
 import knowledge
 import notify
 import pricing
@@ -66,6 +67,8 @@ app = FastAPI(
 
 # Bookings sent by the website's AI chat, behind INTAKE_TOKEN (see intake.py).
 app.include_router(intake.router)
+# Bookings for the triage crew's clerk, behind CREW_LOOKUP_TOKEN (see triage_feed.py).
+app.include_router(triage_feed.router)
 
 ADMIN_PASSCODE = os.getenv("ADMIN_PASSCODE", "")
 
