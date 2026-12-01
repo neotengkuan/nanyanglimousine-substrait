@@ -78,12 +78,13 @@ services:
   migrate:
     image: flyway/flyway:10
     profiles: ["tools"]
-    command: >
-      -url=jdbc:mysql://db:3306/app?allowPublicKeyRetrieval=true&useSSL=false
-      -user=root -password=${DB_ROOT_PASSWORD}
-      -connectRetries=30
-      -locations=filesystem:/flyway/sql
-      migrate
+    command:
+      - "-url=jdbc:mysql://db:3306/app?allowPublicKeyRetrieval=true&useSSL=false"
+      - "-user=root"
+      - "-password=${DB_ROOT_PASSWORD}"
+      - "-connectRetries=30"
+      - "-locations=filesystem:/flyway/sql"
+      - "migrate"
     volumes:
       - ../../backend/resources/db/migration:/flyway/sql:ro
     depends_on:
