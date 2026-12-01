@@ -12,6 +12,14 @@ case "$NAME" in *[!A-Z0-9_]*|"") echo "Setting names are capital letters, digits
 read -rsp "Paste the value for $NAME (it stays hidden), then press Enter: " V; echo
 V=$(printf '%s' "$V" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 [ -n "$V" ] || { echo "Nothing was pasted, so nothing changed."; exit 1; }
+# A phone paste can arrive twice (the Paste button plus a long-press paste): keep one copy.
+H=$(( ${#V} / 2 ))
+if [ $(( ${#V} % 2 )) -eq 0 ] && [ "$H" -gt 0 ] && [ "${V:0:$H}" = "${V:$H}" ]; then
+  V=${V:0:$H}; echo "The value was pasted twice; one copy is kept."
+fi
+if [ "$NAME" = OPENROUTER_API_KEY ] && ! printf '%s' "$V" | grep -Eq '^sk-or-v1-[0-9a-f]{64}$'; then
+  echo "That does not look like an OpenRouter key (sk-or-v1- and 64 letters/digits), so nothing changed."; exit 1
+fi
 
 umask 077
 cp app.env app.env.bak
@@ -25,5 +33,11 @@ C=(docker compose -f docker-compose.prod.yml --env-file .env --profile crew)
 
 if [ "$NAME" = OPENROUTER_API_KEY ]; then
   sleep 3
-  "${C[@]}" exec -T crew python3 -c "import os,httpx;r=httpx.get('https://openrouter.ai/api/v1/key',headers={'Authorization':'Bearer '+os.environ['OPENROUTER_API_KEY']},timeout=15);print('OpenRouter check:', 'key accepted' if r.status_code==200 else 'REJECTED (HTTP %s)' % r.status_code)" </dev/null
+  if "${C[@]}" exec -T crew python3 -c "import os,sys,httpx;r=httpx.get('https://openrouter.ai/api/v1/key',headers={'Authorization':'Bearer '+os.environ['OPENROUTER_API_KEY']},timeout=15);print('OpenRouter check:', 'key accepted' if r.status_code==200 else 'REJECTED (HTTP %s)' % r.status_code);sys.exit(r.status_code!=200)" </dev/null; then
+    rm -f app.env.bak
+  else
+    cp app.env.bak app.env && "${C[@]}" up -d --force-recreate backend crew >/dev/null 2>&1
+    echo "The old value is back in place. Create a new key and run this again."
+  fi
 fi
+echo "Tip: paste only once at the hidden prompt, then press Enter."
