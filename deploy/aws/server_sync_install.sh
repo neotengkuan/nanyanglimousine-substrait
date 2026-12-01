@@ -35,52 +35,17 @@ chmod 600 /root/.ssh/config
 
 cat > /usr/local/bin/nanyang-app-sync <<'SYNC'
 #!/usr/bin/env bash
-# Pull new commits from GitHub and rebuild what changed. Safe to run by hand: sudo nanyang-app-sync
+# Runs deploy/aws/sync.sh as it is on GitHub main (fetched first), one run at a time.
 set -euo pipefail
 exec 9>/run/nanyang-app-sync.lock
-flock -n 9 || exit 0                                    # one sync at a time
-APP=/opt/nanyang-app; JEV=/opt/jev-triage; STATE=/var/lib/nanyang-sync
-mkdir -p "$STATE"
-log() { echo "$(date '+%F %T') $*"; logger -t nanyang-app-sync "$*"; }
-
-# booking app: /opt/nanyang-app becomes a git working copy the first time (settings files are untracked and stay)
+flock -n 9 || exit 0
+APP=/opt/nanyang-app
 if [ ! -d "$APP/.git" ]; then
   git -C "$APP" init -q
   git -C "$APP" remote add origin git@github-substrait:neotengkuan/nanyanglimousine-substrait.git
 fi
 git -C "$APP" fetch -q --depth 50 origin main
-NEW_APP=$(git -C "$APP" rev-parse origin/main); OLD_APP=$(cat "$STATE/app" 2>/dev/null || echo none)
-
-[ -d "$JEV/.git" ] || git clone -q --depth 1 git@github-jev:neotengkuan/jev-triage.git "$JEV"
-git -C "$JEV" fetch -q --depth 1 origin main
-NEW_JEV=$(git -C "$JEV" rev-parse origin/main); OLD_JEV=$(cat "$STATE/jev" 2>/dev/null || echo none)
-
-[ "$NEW_APP" = "$OLD_APP" ] && [ "$NEW_JEV" = "$OLD_JEV" ] && exit 0
-cd "$APP/deploy/aws"
-C=(docker compose -f docker-compose.prod.yml --env-file .env --profile crew)
-
-if [ "$NEW_APP" != "$OLD_APP" ]; then
-  FRONT=yes
-  if [ "$OLD_APP" != none ] && git -C "$APP" cat-file -e "$OLD_APP" 2>/dev/null \
-     && [ -f "$APP/frontend/dist/index.html" ] \
-     && [ -z "$(git -C "$APP" diff --name-only "$OLD_APP" "$NEW_APP" -- frontend)" ]; then FRONT=no; fi
-  git -C "$APP" reset -q --hard origin/main
-  log "booking app at ${NEW_APP:0:7} (web pages rebuilt: $FRONT)"
-  if [ "$FRONT" = yes ]; then
-    docker run --rm -v "$APP/frontend:/app" -w /app node:22-alpine \
-      sh -c "npm ci --no-audit --no-fund --loglevel=error && npm run build" >/dev/null
-  fi
-  "${C[@]}" --profile tools run --rm migrate 2>&1 | grep -iv password | tail -2 || true
-  "${C[@]}" up -d --build backend web
-  echo "$NEW_APP" > "$STATE/app"
-fi
-if [ "$NEW_JEV" != "$OLD_JEV" ]; then
-  git -C "$JEV" reset -q --hard origin/main
-  log "triage crew at ${NEW_JEV:0:7}"
-  "${C[@]}" up -d --build crew
-  echo "$NEW_JEV" > "$STATE/jev"
-fi
-log "sync done"
+bash -c "$(git -C "$APP" show origin/main:deploy/aws/sync.sh)"
 SYNC
 chmod 755 /usr/local/bin/nanyang-app-sync
 

@@ -88,7 +88,8 @@ services:
     env_file:
       - app.env
     environment:
-      LLM_BASE_URL: https://openrouter.ai/api/v1
+      # The triage app adds /v1 itself (fanout.LLMSettings), so the address stops at /api.
+      LLM_BASE_URL: https://openrouter.ai/api
     # The triage app reads LLM_API_KEY / LLM_MODEL; map them from the OpenRouter values without copying any key.
     entrypoint: ["sh", "-c", "export LLM_API_KEY=\"$$OPENROUTER_API_KEY\" LLM_MODEL=\"$${OPENROUTER_MODEL:-google/gemini-3.5-flash-lite}\"; exec uvicorn main:app --host 0.0.0.0 --port 8000"]
     # A crew run can use about 0.5 GB; the cap keeps a runaway run from starving the database.
