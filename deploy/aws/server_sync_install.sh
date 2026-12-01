@@ -19,6 +19,10 @@ for k in substrait jev; do
   [ -f /root/.ssh/${k}_deploy ] || ssh-keygen -q -t ed25519 -N "" -C "nanyang-app $k read-only" -f /root/.ssh/${k}_deploy
 done
 grep -q "^github.com " /root/.ssh/known_hosts 2>/dev/null || ssh-keyscan -t ed25519 github.com >> /root/.ssh/known_hosts 2>/dev/null
+# The sync runs git as root in folders owned by the ubuntu user; without this git refuses ("dubious ownership").
+for d in /opt/nanyang-app /opt/jev-triage; do
+  git config --global --get-all safe.directory 2>/dev/null | grep -qx "$d" || git config --global --add safe.directory "$d"
+done
 cat > /root/.ssh/config <<'CFG'
 Host github-substrait
   HostName github.com
