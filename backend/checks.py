@@ -37,6 +37,7 @@ import chat
 import db
 import notify
 import reminder_log
+import confirmations
 import reminders
 
 # When each request goes out.
@@ -314,6 +315,11 @@ async def run(now: datetime | None = None, base_url: str | None = None) -> dict:
     for booking in await feedback_candidates(moment):
         if feedback_due(booking, moment) and await _remind(booking, RULE_FEEDBACK, moment, base_url):
             reminded += 1
+    # Booking confirmations still owed (Confirm pressed, driver assigned, someone not told).
+    try:
+        reminded += await confirmations.run(moment, base_url)
+    except Exception:                          # noqa: BLE001 — never stop the escalations below
+        log.warning("booking confirmation pass failed", exc_info=True)
 
     created = 0
     for booking in rows:

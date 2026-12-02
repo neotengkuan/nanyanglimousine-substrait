@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field, field_validator
 import asyncio
 
 import acks
+import confirmations
 import cases
 import cases_ack
 import cases_chat
@@ -498,7 +499,7 @@ class WhatsAppDue(BaseModel):
     booking_id: int
     reference: str
     pickup_at: str
-    kind: str                  # "ack" (T-60) | "arrival" (T-15) | "feedback" (after the trip)
+    kind: str                  # "ack" (T-60) | "arrival" (T-15) | "feedback" (after the trip) | "confirm"
     role: str                  # "driver" | "passenger"
     link: str | None
     problem: str | None
@@ -512,7 +513,7 @@ class WhatsAppDueList(BaseModel):
 
 class WhatsAppSentIn(BaseModel):
     booking_id: int
-    kind: str = Field(pattern="^(ack|arrival|feedback)$")
+    kind: str = Field(pattern="^(ack|arrival|feedback|confirm)$")
     role: str = Field(pattern="^(driver|passenger)$")
 
 
@@ -1939,6 +1940,31 @@ async def admin_whatsapp_due(request: Request):
                     kind=kind, role=role, link=link, problem=problem,
                     sent_at=(sent or {}).get("sent_at"),
                 ))
+    # Booking confirmations (Confirm pressed, driver assigned), until staff tick them off.
+    for booking in await confirmations.candidates(now):
+        booking_id = int(booking["booking_id"])
+        tokens = await acks.ensure_tokens(booking_id)
+        for role in confirmations.ROLES:
+            kind_key = confirmations.whatsapp_kind(role)
+            sent = await reminder_log.get(booking_id, kind_key)
+            if sent:
+                continue                   # ticked off: no longer due
+            phone = booking.get("driver_phone" if role == "driver" else "customer_phone")
+            problem, link = None, None
+            if not (phone or "").strip():
+                problem = f"no {role} phone on the booking"
+            elif role not in tokens:
+                problem = f"the {role}'s link could not be created"
+            else:
+                link = whatsapp.link_for(phone, confirmations.whatsapp_text(
+                    booking, role, f"{base}/ack/{tokens[role]}"))
+                if link is None:
+                    problem = f"the {role}'s phone number is not usable for WhatsApp"
+            items.append(WhatsAppDue(
+                booking_id=booking_id, reference=booking.get("reference") or "",
+                pickup_at=str(booking["pickup_at"]).replace(" ", "T")[:16],
+                kind=confirmations.KIND, role=role, link=link, problem=problem, sent_at=None,
+            ))
     return WhatsAppDueList(mode=whatsapp.mode(), items=items)
 
 
@@ -1950,7 +1976,8 @@ async def admin_whatsapp_due(request: Request):
 async def admin_whatsapp_sent(body: WhatsAppSentIn):
     """Recorded once per booking, reminder and person, in the same table as the emails."""
     _require_db()
-    kind = whatsapp.log_kind(body.kind, body.role)
+    kind = (confirmations.whatsapp_kind(body.role) if body.kind == confirmations.KIND
+            else whatsapp.log_kind(body.kind, body.role))
     now = chat.service_now()
     if await reminder_log.claim(body.booking_id, kind, now):
         await reminder_log.record(body.booking_id, kind, reminder_log.STATE_SENT, "WhatsApp, sent by staff")
@@ -2106,7 +2133,7 @@ async def admin_bookings(status: str | None = None, limit: int = 200):
 
 
 @app.patch("/api/admin/bookings/{booking_id}", response_model=Booking, dependencies=[Depends(require_admin)])
-async def admin_update_booking(booking_id: int, body: StatusUpdate):
+async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Request):
     _require_db()
     sets: list[str] = []
     args: list = []
@@ -2149,8 +2176,12 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate):
     after = (body.driver_name or "").strip() if body.driver_name is not None else before
     if body.driver_name is not None and after != before:
         await acks.reassign_driver(booking_id, before or None)
+        await confirmations.release_driver(booking_id)
 
     row = await db.fetch_one("SELECT * FROM bookings WHERE id = %s", (booking_id,))
+    # Confirmed with a driver: tell the driver and the passenger now, not at T-60.
+    await confirmations.send({**dict(row), "booking_id": booking_id},
+                             _base_url(request), chat.service_now())
     return _row_to_booking(row)
 
 

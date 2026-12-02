@@ -186,9 +186,9 @@ async def test_one_query_for_the_whole_page_open(monkeypatch, written):
 
     monkeypatch.setattr(checks.db, "fetch_all", fake_all)
     await checks.run(NOW)
-    # One query for the upcoming trips and one for the after-trip feedback: never one per
-    # booking.
-    assert calls["n"] == 2, "a busy morning must not be 50 separate queries"
+    # One query for the upcoming trips, one for the after-trip feedback and one for the
+    # booking confirmations still owed: never one per booking.
+    assert calls["n"] == 3, "a busy morning must not be 50 separate queries"
 
 
 @pytest.mark.asyncio

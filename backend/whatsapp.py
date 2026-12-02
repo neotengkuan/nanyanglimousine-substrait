@@ -25,6 +25,10 @@ def normalise_number(phone: str | None) -> str | None:
         # A local number with no country code cannot be reached from wa.me; refuse rather
         # than send staff to a broken chat.
         return None
+    if len(digits) == 8 and digits[0] in "3689":
+        # A Singapore number typed without +65 (how most customers give it): wa.me needs
+        # the country code, or the link opens a chat with a number that does not exist.
+        return "65" + digits
     return digits
 
 

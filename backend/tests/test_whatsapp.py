@@ -39,6 +39,10 @@ def build(phone="+65 9123 4567", place="Marina Bay Sands, Tower 3 lobby"):
         ("+65-9123-4567", "6591234567"),
         ("6591234567", "6591234567"),
         ("(+65) 9123 4567", "6591234567"),
+        # Singapore numbers given without +65 (2 Dec 2026: the chat passes them on as typed).
+        ("81235220", "6581235220"),
+        ("9619 1711", "6596191711"),
+        ("61234567", "6561234567"),
     ],
 )
 def test_numbers_are_reduced_to_digits(raw, digits):
