@@ -15,6 +15,12 @@ const NEXT_ACTION = {
   in_progress: { to: "completed", label: "Complete" },
 };
 
+const CONFIRM_MOVE = {
+  completed: "Mark {ref} as completed? Reminders and checks stop for it.",
+  cancelled: "Cancel {ref}? Reminders and checks stop for it.",
+  confirmed: null,
+};
+
 function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
   const [busy, setBusy] = useState(false);
   const [driver, setDriver] = useState(booking.driver_name || "");
@@ -34,6 +40,14 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  // The gold button changes in place (Confirm -> Dispatch -> Complete), so a double tap could
+  // finish a trip by mistake; a completed or cancelled booking gets no reminders. Ask first.
+  const move = (to) => {
+    const question = CONFIRM_MOVE[to];
+    if (question && !window.confirm(question.replace("{ref}", booking.reference))) return;
+    patch({ status: to });
   };
 
   const next = NEXT_ACTION[booking.status];
@@ -112,14 +126,19 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
 
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-ink-700/60 pt-3">
         {next && (
-          <button type="button" onClick={() => patch({ status: next.to })} disabled={busy} className="btn-gold !px-3.5 !py-1.5 !text-xs">
+          <button type="button" onClick={() => move(next.to)} disabled={busy} className="btn-gold !px-3.5 !py-1.5 !text-xs">
             {next.label}
+          </button>
+        )}
+        {(booking.status === "completed" || booking.status === "cancelled") && (
+          <button type="button" onClick={() => move("confirmed")} disabled={busy} className="btn-ghost !px-3 !py-1.5 !text-xs">
+            Reopen
           </button>
         )}
         {booking.status !== "cancelled" && booking.status !== "completed" && (
           <button
             type="button"
-            onClick={() => patch({ status: "cancelled" })}
+            onClick={() => move("cancelled")}
             disabled={busy}
             className="btn-ghost !px-3 !py-1.5 !text-xs"
           >
