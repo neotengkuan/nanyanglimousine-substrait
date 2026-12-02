@@ -181,7 +181,7 @@ async def candidates(now: datetime) -> list[dict]:
         """
         SELECT b.id AS booking_id, b.reference, b.status, b.pickup_at,
                b.pickup_location, b.dropoff_location, b.vehicle_key, b.driver_name,
-               b.driver_email, b.customer_email,
+               b.driver_email, b.customer_email, b.driver_phone, b.customer_phone,
                b.reminder_ack_sent_at, b.reminder_arrival_sent_at,
                MAX(CASE WHEN a.role = 'driver'    THEN a.acknowledged_at END) AS driver_acked_at,
                MAX(CASE WHEN a.role = 'passenger' THEN a.acknowledged_at END) AS passenger_acked_at,
@@ -193,7 +193,7 @@ async def candidates(now: datetime) -> list[dict]:
           AND b.pickup_at < %s
         GROUP BY b.id, b.reference, b.status, b.pickup_at,
                  b.pickup_location, b.dropoff_location, b.vehicle_key, b.driver_name,
-                 b.driver_email, b.customer_email,
+                 b.driver_email, b.customer_email, b.driver_phone, b.customer_phone,
                  b.reminder_ack_sent_at, b.reminder_arrival_sent_at
         ORDER BY b.pickup_at
         """,

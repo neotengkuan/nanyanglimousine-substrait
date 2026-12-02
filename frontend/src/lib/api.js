@@ -90,6 +90,9 @@ export const api = {
   adminRunCheck: (passcode) => request("/admin/cases/check", { method: "POST", passcode }),
   adminCaseWhatsApp: (passcode, caseId, role = "driver") =>
     request(`/admin/cases/${caseId}/whatsapp?role=${encodeURIComponent(role)}`, { passcode }),
+  adminWhatsAppDue: (passcode) => request("/admin/whatsapp/due", { passcode }),
+  adminWhatsAppSent: (passcode, bookingId, kind, role) =>
+    request("/admin/whatsapp/sent", { method: "POST", body: { booking_id: bookingId, kind, role }, passcode }),
   adminCreateCase: (passcode, payload) =>
     request("/admin/cases", { method: "POST", body: payload, passcode }),
 

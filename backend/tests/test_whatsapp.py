@@ -232,3 +232,42 @@ def test_an_unknown_role_is_rejected(case_client):
     r = client.get("/api/admin/cases/1/whatsapp?role=cousin",
                    headers={"X-Admin-Passcode": "pw"})
     assert r.status_code == 422
+
+
+# ---- Reminders on WhatsApp (2 Dec 2026) ----------------------------------------------
+
+def test_wanted_mirrors_the_email_rule():
+    b = {"driver_phone": "+65 8111 2222", "customer_phone": "+65 9333 4444",
+         "driver_acked_at": None, "passenger_acked_at": None}
+    assert whatsapp.wanted(b, "ack") == [("driver", "+65 8111 2222"), ("passenger", "+65 9333 4444")]
+    b["driver_acked_at"] = PICKUP
+    assert whatsapp.wanted(b, "ack") == [("passenger", "+65 9333 4444")]
+    assert whatsapp.wanted(b, "arrival") == [("driver", "+65 8111 2222")]
+
+
+def test_log_kinds_fit_the_column():
+    for kind in ("ack", "arrival"):
+        for role in ("driver", "passenger"):
+            assert len(whatsapp.log_kind(kind, role)) <= 16
+    assert len({whatsapp.log_kind(k, r) for k in ("ack", "arrival") for r in ("driver", "passenger")}) == 4
+
+
+def test_reminder_link_carries_the_whole_message():
+    text = whatsapp.reminder_text(kind="arrival", role="driver", reference="NL-ABC123",
+                                  pickup_at=PICKUP, pickup_location="T1 & T2 arrival hall", link=ACK)
+    link = whatsapp.link_for("+65 9123 4567", text)
+    parsed = urlparse(link)
+    assert parsed.path == "/6591234567"
+    body = parse_qs(parsed.query)["text"][0]
+    assert body == text and "Confirm arrival here" in body and ACK in body and "T1 & T2" in body
+    assert whatsapp.link_for("123", text) is None
+
+
+def test_mode_falls_back_to_click_until_business_is_connected(monkeypatch):
+    monkeypatch.setenv("WHATSAPP_MODE", "business")
+    monkeypatch.delenv("WHATSAPP_ORIGINATION_ID", raising=False)
+    assert whatsapp.mode() == "click"
+    monkeypatch.setenv("WHATSAPP_ORIGINATION_ID", "phone-number-id-123")
+    assert whatsapp.mode() == "business"
+    monkeypatch.delenv("WHATSAPP_MODE")
+    assert whatsapp.mode() == "click"

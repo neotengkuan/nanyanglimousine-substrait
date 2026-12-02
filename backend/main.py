@@ -43,6 +43,7 @@ import triage_feed
 import knowledge
 import notify
 import pricing
+import reminder_log
 import state
 import triage
 import whatsapp
@@ -451,6 +452,30 @@ class WhatsAppLink(BaseModel):
 
     link: str | None
     problem: str | None
+
+
+class WhatsAppDue(BaseModel):
+    """One scheduler reminder offered on WhatsApp: open the link, press Send."""
+
+    booking_id: int
+    reference: str
+    pickup_at: str
+    kind: str                  # "ack" (T-60) | "arrival" (T-15)
+    role: str                  # "driver" | "passenger"
+    link: str | None
+    problem: str | None
+    sent_at: str | None        # when staff opened it, if they have
+
+
+class WhatsAppDueList(BaseModel):
+    mode: str                  # "click" | "business"
+    items: list[WhatsAppDue]
+
+
+class WhatsAppSentIn(BaseModel):
+    booking_id: int
+    kind: str = Field(pattern="^(ack|arrival)$")
+    role: str = Field(pattern="^(driver|passenger)$")
 
 
 class Me(BaseModel):
@@ -1626,6 +1651,70 @@ async def admin_case_whatsapp(case_id: int, request: Request, role: str = "drive
         if link is None:
             problem = unusable
     return WhatsAppLink(link=link, problem=problem)
+
+
+@app.get(
+    "/api/admin/whatsapp/due",
+    response_model=WhatsAppDueList,
+    dependencies=[Depends(require_admin)],
+    summary="Scheduler reminders due now, prepared as WhatsApp messages",
+)
+async def admin_whatsapp_due(request: Request):
+    """The same reminders the scheduler emails (T-60 acknowledgement, T-15 arrival), each as
+    a wa.me link with the message typed in, for the people who have not yet done their part.
+
+    In click mode nothing is sent by the app: staff open the link and press Send, then the
+    item is ticked off with POST /api/admin/whatsapp/sent.
+    """
+    _require_db()
+    now = chat.service_now()
+    base = _base_url(request)
+    items: list[WhatsAppDue] = []
+    for booking in await checks.candidates(now):
+        booking_id = int(booking["booking_id"])
+        for rule in checks.reminders_due(booking, now):
+            kind = checks.RULE_REMINDER[rule]
+            for role, phone in whatsapp.wanted(booking, kind):
+                tokens = await acks.ensure_tokens(booking_id)
+                problem, link = None, None
+                if not (phone or "").strip():
+                    problem = f"no {role} phone on the booking"
+                elif role not in tokens:
+                    problem = f"the {role}'s acknowledgement link could not be created"
+                else:
+                    text = whatsapp.reminder_text(
+                        kind=kind, role=role, reference=booking.get("reference") or "",
+                        pickup_at=booking["pickup_at"],
+                        pickup_location=booking.get("pickup_location") or "",
+                        link=f"{base}/ack/{tokens[role]}",
+                    )
+                    link = whatsapp.link_for(phone, text)
+                    if link is None:
+                        problem = f"the {role}'s phone number is not usable for WhatsApp"
+                sent = await reminder_log.get(booking_id, whatsapp.log_kind(kind, role))
+                items.append(WhatsAppDue(
+                    booking_id=booking_id, reference=booking.get("reference") or "",
+                    pickup_at=str(booking["pickup_at"]).replace(" ", "T")[:16],
+                    kind=kind, role=role, link=link, problem=problem,
+                    sent_at=(sent or {}).get("sent_at"),
+                ))
+    return WhatsAppDueList(mode=whatsapp.mode(), items=items)
+
+
+@app.post(
+    "/api/admin/whatsapp/sent",
+    dependencies=[Depends(require_admin)],
+    summary="Tick off a WhatsApp reminder staff have sent",
+)
+async def admin_whatsapp_sent(body: WhatsAppSentIn):
+    """Recorded once per booking, reminder and person, in the same table as the emails."""
+    _require_db()
+    kind = whatsapp.log_kind(body.kind, body.role)
+    now = chat.service_now()
+    if await reminder_log.claim(body.booking_id, kind, now):
+        await reminder_log.record(body.booking_id, kind, reminder_log.STATE_SENT, "WhatsApp, sent by staff")
+    sent = await reminder_log.get(body.booking_id, kind)
+    return {"sent_at": (sent or {}).get("sent_at")}
 
 
 @app.patch(

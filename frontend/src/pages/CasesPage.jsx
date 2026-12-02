@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api.js";
 import { PASSCODE_KEY, PasscodeGate } from "../components/PasscodeGate.jsx";
 import { Notice, Spinner, EmptyState } from "../components/ui.jsx";
@@ -300,6 +300,91 @@ function CaseRow({ item, passcode, onChanged, onAuthError }) {
   );
 }
 
+// The scheduler's reminders (T-60 acknowledgement, T-15 arrival) also go on WhatsApp.
+// Click mode: each item opens WhatsApp with the message typed in; staff press Send and the
+// item is ticked off. Refreshes every minute so new reminders appear without a reload.
+const WA_KIND = { ack: "acknowledgement", arrival: "arrival" };
+
+function WhatsAppDuePanel({ passcode, onAuthError }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  // The parent makes a new onAuthError on every render; a ref keeps it out of the
+  // effect's dependencies so the panel does not refetch on every parent render.
+  const authRef = useRef(onAuthError);
+  authRef.current = onAuthError;
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api.adminWhatsAppDue(passcode));
+      setError("");
+    } catch (e) {
+      if (e.status === 401) authRef.current();
+      else setError(e.message);
+    }
+  }, [passcode]);
+
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 60000);
+    return () => clearInterval(id);
+  }, [load]);
+
+  const markSent = async (item) => {
+    try {
+      const r = await api.adminWhatsAppSent(passcode, item.booking_id, item.kind, item.role);
+      setData((d) => ({
+        ...d,
+        items: d.items.map((x) => (x === item ? { ...x, sent_at: r.sent_at || "now" } : x)),
+      }));
+    } catch (e) {
+      if (e.status === 401) authRef.current();
+    }
+  };
+
+  const items = data?.items ?? [];
+  return (
+    <div className="mt-6 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-bone-50">WhatsApp reminders due</h2>
+        <span className="text-xs text-bone-500">
+          {data?.mode === "business" ? "Sent automatically (WhatsApp Business)" : "Tap, then press Send in WhatsApp"}
+        </span>
+      </div>
+      {error && <p className="mt-2 text-sm text-bone-500">{error}</p>}
+      {data && items.length === 0 && (
+        <p className="mt-2 text-sm text-bone-500">Nothing due. Reminders appear 60 minutes before pickup.</p>
+      )}
+      <ul className="mt-3 space-y-2">
+        {items.map((item) => (
+          <li
+            key={`${item.booking_id}-${item.kind}-${item.role}`}
+            className="flex flex-wrap items-center justify-between gap-2 text-sm"
+          >
+            <span className="text-bone-200">
+              {item.reference} · {item.pickup_at.slice(11, 16)} · {item.role} {WA_KIND[item.kind]}
+            </span>
+            {item.sent_at ? (
+              <span className="text-xs text-emerald-300">Sent ✓</span>
+            ) : item.link ? (
+              <a
+                href={item.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => markSent(item)}
+                className="btn-ghost !px-3 !py-1.5 !text-xs !border-emerald-500/40 !bg-emerald-500/10 !text-emerald-200"
+              >
+                WhatsApp {item.role}
+              </a>
+            ) : (
+              <span className="text-xs text-bone-500">{item.problem}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function CasesPage() {
   const [passcode, setPasscode] = useState(() => localStorage.getItem(PASSCODE_KEY) || "");
   const [verified, setVerified] = useState(false);
@@ -456,6 +541,8 @@ export default function CasesPage() {
           </button>
         </div>
       </div>
+
+      <WhatsAppDuePanel passcode={passcode} onAuthError={onAuthError} />
 
       {error && (
         <div className="mt-4">
