@@ -77,9 +77,13 @@ def test_only_the_missing_side_is_reminded():
     assert [r[0] for r in wanted] == ["passenger"]
 
 
-def test_the_arrival_reminder_goes_to_the_driver_only():
+def test_the_arrival_reminder_goes_to_both_until_each_has_arrived():
+    """Since 2 Dec 2026 the passenger also presses "I've arrived" at the pickup point."""
     wanted = reminders.recipients_wanted(booking(minutes=10), reminders.KIND_ARRIVAL)
-    assert [r[0] for r in wanted] == ["driver"]
+    assert [r[0] for r in wanted] == ["driver", "passenger"]
+    b = booking(minutes=10)
+    b["passenger_arrived_at"] = NOW
+    assert [r[0] for r in reminders.recipients_wanted(b, reminders.KIND_ARRIVAL)] == ["driver"]
 
 
 def test_a_person_with_no_address_is_reported_as_skipped():
@@ -120,10 +124,13 @@ async def test_the_arrival_email_asks_for_arrival_not_acknowledgement(mail):
     await reminders.send(
         booking(minutes=10, driver_acked=True, passenger_acked=True),
         reminders.KIND_ARRIVAL, BASE)
-    (message,) = mail
-    assert message["to"] == "ravi@example.com"
-    assert "arrived" in message["body"].lower()
-    assert "Arrival" in message["subject"]
+    by_to = {m["to"]: m for m in mail}
+    assert set(by_to) == {"ravi@example.com", "amelia@example.com"}
+    for message in mail:
+        assert "arrived" in message["body"].lower()
+        assert "Arrival" in message["subject"]
+        assert "#details" in message["body"], "every reminder carries the update-details link"
+    assert "chauffeur is on the way" in by_to["amelia@example.com"]["body"]
 
 
 @pytest.mark.asyncio
@@ -224,6 +231,7 @@ def world(monkeypatch, mail):
 
     state = {"booking": {}}
     monkeypatch.setattr(checks, "candidates", fake_candidates)
+    monkeypatch.setattr(checks, "feedback_candidates", lambda now: _coro([]))
     monkeypatch.setattr(checks.cases, "create_case", fake_create)
     monkeypatch.setattr(checks.cases, "get_case", fake_get)
     monkeypatch.setattr(checks.cases, "get_case_by_open_key", fake_by_key)
@@ -312,8 +320,7 @@ async def test_the_arrival_reminder_fires_inside_fifteen_minutes(world, mail):
 
     assert result["reminded"] == 1
     assert reminders.KIND_ARRIVAL in world["stamps"]
-    (message,) = mail
-    assert message["to"] == "ravi@example.com"
+    assert sorted(m["to"] for m in mail) == ["amelia@example.com", "ravi@example.com"]
 
 
 @pytest.mark.asyncio
@@ -327,3 +334,29 @@ async def test_the_arrival_reminder_does_not_fire_at_thirty_minutes(world, mail)
 
 async def _coro(value):
     return value
+
+# ------------------------------------------------------- feedback (2 Dec 2026)
+
+@pytest.mark.asyncio
+async def test_the_feedback_email_asks_for_stars_from_both(mail):
+    b = booking(minutes=-180)
+    b["driver_rated_at"] = None
+    b["passenger_rated_at"] = None
+    outcome = await reminders.send(b, reminders.KIND_FEEDBACK, BASE)
+    assert outcome.failed is False
+    assert sorted(m["to"] for m in mail) == ["amelia@example.com", "ravi@example.com"]
+    for message in mail:
+        assert "1 to 5 stars" in message["body"]
+        assert "How was your trip" in message["subject"]
+
+
+def test_feedback_skips_whoever_has_rated():
+    b = booking(minutes=-180)
+    b["driver_rated_at"] = NOW
+    b["passenger_rated_at"] = None
+    assert [r[0] for r in reminders.recipients_wanted(b, reminders.KIND_FEEDBACK)] == ["passenger"]
+
+
+def test_the_ack_email_carries_the_details_link():
+    body = reminders.ack_body(booking(), "passenger", f"{BASE}/ack/{'P' * 43}")
+    assert f"{BASE}/ack/{'P' * 43}#details" in body

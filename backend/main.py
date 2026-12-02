@@ -45,6 +45,7 @@ import notify
 import pricing
 import reminder_log
 import state
+import sync_out
 import triage
 import whatsapp
 from starlette.concurrency import run_in_threadpool
@@ -422,23 +423,54 @@ class AckView(BaseModel):
     role: str
     acknowledged_at: str | None
     arrived_at: str | None
-    # Whether the driver's arrival button should be offered now (T-30 min onward).
+    # Whether the "I've arrived" button should be offered now (T-30 min onward). Since
+    # 2 Dec 2026 the passenger has one too, pressed only when they are at the pickup point.
     can_arrive: bool
     expired: bool
+    # Acknowledging and arriving close at pickup + 2 h; the link itself stays open 7 days
+    # for the after-trip rating, so "closed" and "expired" are now two different things.
+    ack_closed: bool = False
+    can_rate: bool = False
+    rating: int | None = None
+    rated_at: str | None = None
     # Whom the office has assigned. A driver should be able to see that the link they hold
     # is for them — and, if they have been given someone else's, that it is not.
     driver_name: str | None = None
 
 
 class AckIn(BaseModel):
-    action: str = Field(default="acknowledge", pattern="^(acknowledge|arrive)$")
+    action: str = Field(default="acknowledge", pattern="^(acknowledge|arrive|rate)$")
     feedback: str | None = Field(default=None, max_length=1000)
+    rating: int | None = Field(default=None, ge=1, le=5)
 
 
 class AckResult(BaseModel):
     acknowledged_at: str | None
     arrived_at: str | None
     already: bool
+    rated_at: str | None = None
+
+
+class DetailsIn(BaseModel):
+    """Only the person's own contact details; unknown fields are ignored."""
+
+    name: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    wechat_id: str | None = None
+    flight_number: str | None = None
+    pickup_note: str | None = None
+    car_plate: str | None = None
+
+
+class AckEventIn(BaseModel):
+    """An acknowledgement made in the other system (Power Automate), sent here so both agree."""
+
+    booking_id: str = Field(min_length=3, max_length=40)   # the chat's ID (LBS-...) or our reference
+    role: str = Field(pattern="^(driver|passenger)$")
+    event: str = Field(pattern="^(ack|arrival|feedback)$")
+    rating: int | None = Field(default=None, ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=1000)
 
 
 class AckLinks(BaseModel):
@@ -460,7 +492,7 @@ class WhatsAppDue(BaseModel):
     booking_id: int
     reference: str
     pickup_at: str
-    kind: str                  # "ack" (T-60) | "arrival" (T-15)
+    kind: str                  # "ack" (T-60) | "arrival" (T-15) | "feedback" (after the trip)
     role: str                  # "driver" | "passenger"
     link: str | None
     problem: str | None
@@ -474,7 +506,7 @@ class WhatsAppDueList(BaseModel):
 
 class WhatsAppSentIn(BaseModel):
     booking_id: int
-    kind: str = Field(pattern="^(ack|arrival)$")
+    kind: str = Field(pattern="^(ack|arrival|feedback)$")
     role: str = Field(pattern="^(driver|passenger)$")
 
 
@@ -944,10 +976,10 @@ async def get_acknowledgement(token: str):
         # Same shape for unknown and too-short tokens: a prober learns only "not usable".
         raise HTTPException(status_code=404, detail="That link is not valid.")
     pickup_at = _ack_pickup(summary)
-    if acks.is_expired(pickup_at):
+    if not acks.link_alive(pickup_at):
         raise HTTPException(
             status_code=410,
-            detail="This link has expired. Acknowledgement closes 2 hours after pickup.",
+            detail="This link has expired. It closes 7 days after pickup.",
         )
     return AckView(
         reference=summary["reference"],
@@ -961,9 +993,13 @@ async def get_acknowledgement(token: str):
         role=summary["role"],
         acknowledged_at=summary["acknowledged_at"],
         arrived_at=summary["arrived_at"],
-        can_arrive=summary["role"] == "driver" and acks.arrival_open(pickup_at),
+        can_arrive=acks.arrival_open(pickup_at) and not acks.is_expired(pickup_at),
         expired=False,
         driver_name=summary.get("driver_name"),
+        ack_closed=acks.is_expired(pickup_at),
+        can_rate=acks.feedback_open(pickup_at) and not summary.get("rated_at"),
+        rating=summary.get("rating"),
+        rated_at=summary.get("rated_at"),
     )
 
 
@@ -978,20 +1014,50 @@ async def submit_acknowledgement(token: str, body: AckIn):
     if summary is None:
         raise HTTPException(status_code=404, detail="That link is not valid.")
     pickup_at = _ack_pickup(summary)
+    if not acks.link_alive(pickup_at):
+        raise HTTPException(status_code=410, detail="This link has expired. It closes 7 days after pickup.")
+
+    booking_id = int(summary["booking_id"])
+    role = str(summary["role"])
+
+    def shared(event: str, at, **extra) -> None:
+        sync_out.send_soon(sync_out.payload(
+            external_ref=summary.get("external_ref"), reference=summary["reference"],
+            role=role, event=event, at=at, **extra))
+
+    if body.action == "rate":
+        # After the trip: 1 to 5 stars and a message, once. A low score opens a case so a
+        # person looks at it the same day.
+        if not acks.feedback_open(pickup_at):
+            raise HTTPException(status_code=409, detail="Rating opens at the pickup time.")
+        if body.rating is None:
+            raise HTTPException(status_code=422, detail="Please choose 1 to 5 stars.")
+        before = summary.get("rated_at")
+        rated_at = await acks.rate(booking_id, role, body.rating, body.feedback)
+        if not before and rated_at:
+            comment = (body.feedback or "").strip()
+            if body.rating <= 2:
+                await cases.create_case(
+                    origin="ack", light="AMBER",
+                    message=f"{body.rating}-star rating from the {role}: {comment or '(no comment)'}",
+                    reason=f"low rating ({body.rating}/5) from the {role}",
+                    booking_reference=summary["reference"], booking_status=summary.get("status"),
+                    open_key=f"rating:{booking_id}:{role}",
+                )
+            shared("feedback", rated_at, rating=body.rating, comment=comment or None)
+        return AckResult(acknowledged_at=summary["acknowledged_at"], arrived_at=summary["arrived_at"],
+                         already=bool(before), rated_at=_iso(rated_at))
+
     if acks.is_expired(pickup_at):
         raise HTTPException(
             status_code=410,
             detail="This link has expired. Acknowledgement closes 2 hours after pickup.",
         )
 
-    booking_id = int(summary["booking_id"])
-    role = str(summary["role"])
-
     if body.action == "arrive":
-        # Arrival is the driver's own act, and only once the window opens. Refusing
-        # outside it is what makes the 15-minute check mean something.
-        if role != "driver":
-            raise HTTPException(status_code=409, detail="Only the driver's link can confirm arrival.")
+        # Arrival is each person's own act (driver, and since 2 Dec 2026 the passenger),
+        # and only once the window opens. Refusing outside it is what makes the 15-minute
+        # check mean something.
         if not acks.arrival_open(pickup_at):
             opens = pickup_at - acks.ARRIVE_OPENS
             raise HTTPException(
@@ -999,7 +1065,9 @@ async def submit_acknowledgement(token: str, body: AckIn):
                 detail=f"Arrival can be confirmed from {_iso(opens).replace('T', ' ')}.",
             )
         before = summary["arrived_at"]
-        arrived_at = await acks.arrive(booking_id)
+        arrived_at = await acks.arrive(booking_id, role)
+        if not before and arrived_at:
+            shared("arrival", arrived_at)
         return AckResult(
             acknowledged_at=summary["acknowledged_at"],
             arrived_at=_iso(arrived_at),
@@ -1011,6 +1079,8 @@ async def submit_acknowledgement(token: str, body: AckIn):
     # produces a case rather than an error.
     before = summary["acknowledged_at"]
     acknowledged_at = await acks.acknowledge(booking_id, role, body.feedback)
+    if not before and acknowledged_at:
+        shared("ack", acknowledged_at, comment=(body.feedback or "").strip() or None)
 
     feedback = (body.feedback or "").strip()
     if feedback:
@@ -1036,6 +1106,82 @@ async def submit_acknowledgement(token: str, body: AckIn):
         arrived_at=summary["arrived_at"],
         already=bool(before),
     )
+
+
+async def _details_summary(token: str) -> dict:
+    """The booking behind a link, for the details page; same refusals as the ack page."""
+    refusal = await _ack_refusal(token)
+    if refusal is not None:
+        raise refusal
+    summary = await acks.resolve(token)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="That link is not valid.")
+    if acks.is_expired(_ack_pickup(summary)):
+        raise HTTPException(status_code=410, detail="Details can be changed until 2 hours after pickup.")
+    return summary
+
+
+@app.get("/api/ack/{token}/details", summary="The person's own contact details on this booking")
+async def get_my_details(token: str):
+    """Only the holder's own details: the passenger's link never shows the driver's, and
+    the other way round."""
+    _require_db()
+    summary = await _details_summary(token)
+    role = str(summary["role"])
+    return {"role": role, "details": await acks.get_details(int(summary["booking_id"]), role)}
+
+
+@app.post("/api/ack/{token}/details", summary="Update the person's own contact details")
+async def update_my_details(token: str, body: DetailsIn):
+    _require_db()
+    summary = await _details_summary(token)
+    role = str(summary["role"])
+    booking_id = int(summary["booking_id"])
+    changes, problem = acks.validate_details(role, body.model_dump(exclude_none=True))
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
+    await acks.update_details(booking_id, role, changes)
+    details = await acks.get_details(booking_id, role)
+    if changes:
+        sync_out.send_soon(sync_out.payload(
+            external_ref=summary.get("external_ref"), reference=summary["reference"], role=role,
+            event="details", at=acks.now(), details=details))
+    return {"role": role, "details": details, "changed": sorted(changes)}
+
+
+@app.post("/api/intake/acks", summary="Record an acknowledgement made in Power Automate")
+async def intake_ack(body: AckEventIn, x_intake_token: str | None = Header(default=None)):
+    """The other half of shared acknowledgements. Power Automate calls this (with the same
+    X-Intake-Token as the booking intake) when a driver or passenger acknowledges, arrives
+    or rates through its own link. Recorded once, like a tap on this app's link, and passed
+    on to DynamoDB, but not back to Power Automate."""
+    expected = os.getenv("INTAKE_TOKEN", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="The intake is not configured. Set INTAKE_TOKEN in the app's settings.")
+    if not x_intake_token or not hmac.compare_digest(x_intake_token, expected):
+        raise HTTPException(status_code=401, detail="Bad or missing intake token.")
+    _require_db()
+    key = body.booking_id.strip()
+    booking = await db.fetch_one(
+        "SELECT id, reference, external_ref FROM bookings WHERE external_ref = %s OR reference = %s",
+        (key, key.upper()),
+    )
+    if booking is None:
+        raise HTTPException(status_code=404, detail="No booking with that ID.")
+    booking_id = int(booking["id"])
+    await acks.ensure_tokens(booking_id)
+    if body.event == "ack":
+        at = await acks.acknowledge(booking_id, body.role, body.comment)
+    elif body.event == "arrival":
+        at = await acks.arrive(booking_id, body.role)
+    else:
+        if body.rating is None:
+            raise HTTPException(status_code=422, detail="A feedback event needs a rating of 1 to 5.")
+        at = await acks.rate(booking_id, body.role, body.rating, body.comment)
+    sync_out.send_soon(sync_out.payload(
+        external_ref=booking.get("external_ref"), reference=booking["reference"], role=body.role,
+        event=body.event, at=at, rating=body.rating, comment=body.comment, source="power_automate"))
+    return {"reference": booking["reference"], "event": body.event, "role": body.role, "at": _iso(at)}
 
 
 @app.get(
@@ -1670,9 +1816,12 @@ async def admin_whatsapp_due(request: Request):
     now = chat.service_now()
     base = _base_url(request)
     items: list[WhatsAppDue] = []
-    for booking in await checks.candidates(now):
+    due_rows = [(b, checks.reminders_due(b, now)) for b in await checks.candidates(now)]
+    due_rows += [(b, [checks.RULE_FEEDBACK]) for b in await checks.feedback_candidates(now)
+                 if checks.feedback_due(b, now)]
+    for booking, rules in due_rows:
         booking_id = int(booking["booking_id"])
-        for rule in checks.reminders_due(booking, now):
+        for rule in rules:
             kind = checks.RULE_REMINDER[rule]
             for role, phone in whatsapp.wanted(booking, kind):
                 tokens = await acks.ensure_tokens(booking_id)

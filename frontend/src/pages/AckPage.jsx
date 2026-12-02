@@ -13,7 +13,151 @@ import { CheckIcon } from "../components/Icons.jsx";
 
 function tokenFromPath() {
   const match = window.location.pathname.match(/^\/ack\/([^/]+)\/?$/);
+  // (the "#details" part of a reminder link is a hash, so it never reaches the path)
   return match ? decodeURIComponent(match[1]) : "";
+}
+
+// 1 to 5 stars and a message, after the trip (2 Dec 2026). Shown once the trip has started,
+// to both the passenger and the driver; a second submission keeps the first.
+function RatingForm({ token, view, onRated }) {
+  const [stars, setStars] = useState(0);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  if (view.rated_at) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-emerald-300">
+        <CheckIcon className="h-4 w-4" />
+        Thank you for your rating ({view.rating}/5).
+      </p>
+    );
+  }
+  if (!view.can_rate) return null;
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!stars) {
+      setError("Please choose 1 to 5 stars.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api.ackSubmit(token, { action: "rate", rating: stars, feedback: comment.trim() || undefined });
+      onRated(stars, r.rated_at);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <p className="label">{view.role === "driver" ? "How did this trip go?" : "How was your trip?"}</p>
+      <div className="flex gap-1" role="radiogroup" aria-label="Rating, 1 to 5 stars">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button
+            key={n}
+            type="button"
+            role="radio"
+            aria-checked={stars === n}
+            aria-label={`${n} star${n > 1 ? "s" : ""}`}
+            onClick={() => setStars(n)}
+            className={`text-3xl leading-none ${n <= stars ? "text-gold-300" : "text-bone-600"}`}
+          >
+            ★
+          </button>
+        ))}
+      </div>
+      <textarea
+        rows={3}
+        maxLength={1000}
+        className="field"
+        placeholder="Tell us more (optional)"
+        value={comment}
+        onChange={(e) => setComment(e.target.value)}
+      />
+      <button type="submit" disabled={busy} className="btn-gold w-full">
+        {busy ? <Spinner className="h-4 w-4" /> : "Send rating"}
+      </button>
+      {error && <Notice kind="error">{error}</Notice>}
+    </form>
+  );
+}
+
+// "Update my details": the person's own contact details only (never the trip: a new time or
+// address changes the fare, so that still goes through the office). Reached from the
+// "#details" link in every reminder.
+const DETAIL_FIELDS = {
+  passenger: [
+    ["name", "Name"], ["phone", "Mobile (with country code)"], ["email", "Email"],
+    ["wechat_id", "WeChat ID"], ["flight_number", "Flight number"], ["pickup_note", "Note for the driver"],
+  ],
+  driver: [["name", "Name"], ["phone", "Mobile (with country code)"], ["email", "Email"], ["car_plate", "Car plate"]],
+};
+
+function DetailsForm({ token, role }) {
+  const [values, setValues] = useState(null);
+  const [state, setState] = useState("idle"); // idle | saving | saved | closed
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api
+      .ackDetails(token)
+      .then((r) => setValues(Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, v ?? ""]))))
+      .catch((e) => (e.status === 410 ? setState("closed") : setError(e.message)));
+  }, [token]);
+
+  useEffect(() => {
+    if (values && window.location.hash === "#details") {
+      document.getElementById("details")?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [values]);
+
+  if (state === "closed") return null;
+  if (!values) return error ? <Notice kind="error">{error}</Notice> : null;
+
+  const save = async (e) => {
+    e.preventDefault();
+    setState("saving");
+    setError("");
+    try {
+      const r = await api.ackSaveDetails(token, values);
+      setValues(Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, v ?? ""])));
+      setState("saved");
+    } catch (err) {
+      setError(err.message);
+      setState("idle");
+    }
+  };
+
+  return (
+    <form id="details" onSubmit={save} className="space-y-3">
+      <p className="label">Update my details</p>
+      {DETAIL_FIELDS[role].map(([key, label]) => (
+        <div key={key}>
+          <label htmlFor={`d-${key}`} className="text-xs text-bone-500">{label}</label>
+          <input
+            id={`d-${key}`}
+            className="field"
+            value={values[key] ?? ""}
+            onChange={(e) => {
+              setValues({ ...values, [key]: e.target.value });
+              setState("idle");
+            }}
+          />
+        </div>
+      ))}
+      <button type="submit" disabled={state === "saving"} className="btn-ghost w-full">
+        {state === "saving" ? <Spinner className="h-4 w-4" /> : "Save my details"}
+      </button>
+      {state === "saved" && <p className="text-xs text-emerald-300">Saved. The office and your driver see the new details.</p>}
+      {error && <Notice kind="error">{error}</Notice>}
+      <p className="text-xs text-bone-500">To change the time or the address, please WhatsApp us.</p>
+    </form>
+  );
 }
 
 function Summary({ view }) {
@@ -176,28 +320,32 @@ export default function AckPage() {
   const isDriver = view.role === "driver";
   const acknowledged = Boolean(view.acknowledged_at);
   const arrived = Boolean(view.arrived_at);
+  const closed = Boolean(view.ack_closed);
 
   return (
     <div className="mx-auto max-w-lg px-5 py-12">
       <p className="eyebrow">{roleLabel}</p>
       <h1 className="display mt-2 text-3xl font-semibold text-bone-50">
-        {acknowledged ? "Thank you — acknowledged" : "Please confirm this trip"}
+        {closed ? "Thank you for travelling with us" : acknowledged ? "Thank you — acknowledged" : "Please confirm this trip"}
       </h1>
       <p className="mt-1.5 text-sm text-bone-500">
-        {acknowledged
+        {closed
+          ? "Please rate the trip below."
+          : acknowledged
           ? // The form is behind them; don't ask again. Only the arrival action, if any,
             // is still open.
-            isDriver && !arrived && view.can_arrive
+            !arrived && view.can_arrive
             ? "Our team has your confirmation. Let us know when you reach the pickup point."
             : "Our team has your confirmation. You can close this page."
           : isDriver
-          ? "Confirm you have this pickup. You can also tell us if you've arrived at the pickup point."
-          : "Confirm this pickup so our team knows you've seen the details."}
+          ? "Confirm you have this pickup. When you reach the pickup point, press \"I've arrived\"."
+          : "Confirm this pickup so our team knows you've seen the details. When you reach the pickup point, press \"I've arrived\"."}
       </p>
 
       <div className="card mt-6 p-6">
         <Summary view={view} />
 
+        {!closed && (
         <div className="mt-6 border-t border-ink-700/60 pt-5">
           {acknowledged ? (
             <p className="flex items-center gap-2 text-sm text-emerald-300">
@@ -225,8 +373,9 @@ export default function AckPage() {
             </form>
           )}
         </div>
+        )}
 
-        {isDriver && (
+        {!closed && (
           <div className="mt-5 border-t border-ink-700/60 pt-5">
             {arrived ? (
               <p className="flex items-center gap-2 text-sm text-emerald-300">
@@ -247,9 +396,25 @@ export default function AckPage() {
               </>
             ) : (
               <p className="text-xs text-bone-500">
-                Arrival confirmation opens 30 minutes before pickup.
+                The "I've arrived" button opens 30 minutes before pickup.
               </p>
             )}
+          </div>
+        )}
+
+        {(view.can_rate || view.rated_at) && (
+          <div className="mt-5 border-t border-ink-700/60 pt-5">
+            <RatingForm
+              token={token}
+              view={view}
+              onRated={(rating, rated_at) => setView((v) => ({ ...v, rating, rated_at, can_rate: false }))}
+            />
+          </div>
+        )}
+
+        {!closed && (
+          <div className="mt-5 border-t border-ink-700/60 pt-5">
+            <DetailsForm token={token} role={view.role} />
           </div>
         )}
       </div>

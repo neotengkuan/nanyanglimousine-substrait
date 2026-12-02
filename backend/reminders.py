@@ -38,6 +38,8 @@ log = logging.getLogger(__name__)
 
 KIND_ACK = "ack"
 KIND_ARRIVAL = "arrival"
+# After the trip (2 Dec 2026): 1 to 5 stars and a message, to the driver and the passenger.
+KIND_FEEDBACK = "feedback"
 
 # Displayed in front of the pickup time; the booking itself carries no timezone.
 SERVICE_TZ_LABEL = "SGT (UTC+8)"
@@ -86,7 +88,14 @@ def _booking_lines(booking: dict) -> str:
         lines.append(f"Vehicle:  {vehicle}")
     if booking.get("driver_name"):
         lines.append(f"Driver:   {booking['driver_name']}")
+    if booking.get("driver_plate"):
+        lines.append(f"Car:      {booking['driver_plate']}")
     return "\n".join(lines)
+
+
+def _details_line(link: str) -> str:
+    # The same token opens the details form on the acknowledgement page.
+    return f"Changed phone, email or flight? Update your details here:\n{link}#details\n\n"
 
 
 def ack_body(booking: dict, role: str, link: str) -> str:
@@ -98,19 +107,41 @@ def ack_body(booking: dict, role: str, link: str) -> str:
         f"{who}\n\n"
         f"{_booking_lines(booking)}\n\n"
         f"Please acknowledge it here:\n{link}\n\n"
+        f"{_details_line(link)}"
         f"Go to the pickup point at the time above. If anything has changed, reply to "
-        f"this email or call us.\n\n"
+        f"this email or WhatsApp us.\n\n"
         f"— Nanyang Limousine\n"
     )
 
 
-def arrival_body(booking: dict, link: str) -> str:
+def arrival_body(booking: dict, link: str, role: str = "driver") -> str:
+    """Sent at T-15 to both. Each presses "I've arrived" only once they are actually there."""
+    if role == "driver":
+        first = "Your pickup is in 15 minutes. When you reach the pickup point, press \"I've arrived\"."
+        late = "If you are running late, tell the office as soon as you know."
+    else:
+        first = ("Your chauffeur is on the way. When you reach the pickup point, press \"I've "
+                 "arrived\" so your driver knows you are there.")
+        late = "If you are running late, please WhatsApp us so your driver can wait."
     return (
-        f"Please confirm you have arrived at the pickup point.\n\n"
+        f"{first}\n\n"
         f"{_booking_lines(booking)}\n\n"
-        f"Confirm arrival here:\n{link}\n\n"
-        f"If you are running late, call the office as soon as you know.\n\n"
+        f"Press \"I've arrived\" here:\n{link}\n\n"
+        f"{_details_line(link)}"
+        f"{late}\n\n"
         f"— Nanyang Limousine\n"
+    )
+
+
+def feedback_body(booking: dict, link: str, role: str = "passenger") -> str:
+    """After the trip: 1 to 5 stars and a message."""
+    ask = ("How was your trip with us?" if role == "passenger"
+           else "How did this trip go? Your feedback helps the office plan better.")
+    return (
+        f"{ask} Please rate it from 1 to 5 stars and leave a message if you like.\n\n"
+        f"{_booking_lines(booking)}\n\n"
+        f"Rate the trip here:\n{link}\n\n"
+        f"Thank you.\n— Nanyang Limousine\n"
     )
 
 
@@ -118,6 +149,8 @@ def subjects(booking: dict, kind: str, role: str | None = None) -> str:
     reference = booking.get("reference") or ""
     if kind == KIND_ARRIVAL:
         return f"Arrival confirmation for {reference}"
+    if kind == KIND_FEEDBACK:
+        return f"How was your trip? {reference}"
     if role == "driver":
         return f"Confirm your pickup {reference}"
     return f"Your pickup {reference} — please confirm"
@@ -140,7 +173,19 @@ def recipients_wanted(booking: dict, kind: str) -> list[tuple[str, str | None]]:
     driver has no address is a skip that should be visible, not silence.
     """
     if kind == KIND_ARRIVAL:
-        return [("driver", booking.get("driver_email"))]
+        out = []
+        if booking.get("driver_arrived_at") is None:
+            out.append(("driver", booking.get("driver_email")))
+        if booking.get("passenger_arrived_at") is None:
+            out.append(("passenger", booking.get("customer_email")))
+        return out
+    if kind == KIND_FEEDBACK:
+        out = []
+        if booking.get("driver_rated_at") is None:
+            out.append(("driver", booking.get("driver_email")))
+        if booking.get("passenger_rated_at") is None:
+            out.append(("passenger", booking.get("customer_email")))
+        return out
     out = []
     if booking.get("driver_acked_at") is None:
         out.append(("driver", booking.get("driver_email")))
@@ -178,10 +223,12 @@ async def send(booking: dict, kind: str, base_url: str) -> Outcome:
         message["From"] = user
         message["To"] = recipient.email
         message["Subject"] = subjects(booking, kind, recipient.role)
-        message.set_content(
-            arrival_body(booking, link) if kind == KIND_ARRIVAL
-            else ack_body(booking, recipient.role, link)
-        )
+        if kind == KIND_ARRIVAL:
+            message.set_content(arrival_body(booking, link, recipient.role))
+        elif kind == KIND_FEEDBACK:
+            message.set_content(feedback_body(booking, link, recipient.role))
+        else:
+            message.set_content(ack_body(booking, recipient.role, link))
         try:
             await run_in_threadpool(notify._send, user, password, message)
         except Exception as exc:       # noqa: BLE001 — one recipient's failure is not another's

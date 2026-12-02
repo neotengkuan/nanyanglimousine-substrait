@@ -108,7 +108,7 @@ def _serve(monkeypatch, row, acknowledged=(None, None)):
             state["ack"] = NOW
         return state["ack"]
 
-    async def fake_arrive(booking_id):
+    async def fake_arrive(booking_id, role="driver"):
         return state["arrived"]
 
     async def fake_set_light(*a, **k):
@@ -163,24 +163,32 @@ def test_an_unknown_and_a_too_short_token_look_the_same(client, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "minutes, expired",
-    # Minutes from pickup: 2 h BEFORE it the link is still fine; 2 h after, and a minute
-    # past that, it is spent.
+    "minutes, closed",
+    # Minutes from pickup: acknowledging closes at pickup + 2 h (since 2 Dec 2026 the page
+    # itself stays open for the after-trip rating, so it answers 200 with ack_closed).
     [(-120, False), (0, False), (119, False), (120, False), (121, True)],
 )
-def test_the_link_expires_two_hours_after_pickup(client, monkeypatch, minutes, expired):
-    """At exactly pickup + 2 h the link still works; a minute later it does not."""
+def test_acknowledging_closes_two_hours_after_pickup(client, monkeypatch, minutes, closed):
+    """At exactly pickup + 2 h acknowledging still works; a minute later it does not."""
     at = PICKUP + timedelta(minutes=minutes)
     monkeypatch.setattr(acks, "now", lambda: at)
     _serve(monkeypatch, summary())
     r = client.get(f"/api/ack/{TOKEN}")
-    assert (r.status_code == 410) is expired
+    assert r.status_code == 200
+    assert r.json()["ack_closed"] is closed
+
+
+def test_the_link_itself_expires_seven_days_after_pickup(client, monkeypatch):
+    monkeypatch.setattr(acks, "now", lambda: PICKUP + timedelta(days=7, minutes=1))
+    _serve(monkeypatch, summary())
+    r = client.get(f"/api/ack/{TOKEN}")
+    assert r.status_code == 410 and "7 days" in r.json()["detail"]
 
 
 def test_the_expired_message_says_when_it_closed(client, monkeypatch):
     monkeypatch.setattr(acks, "now", lambda: PICKUP + timedelta(hours=3))
     _serve(monkeypatch, summary())
-    body = client.get(f"/api/ack/{TOKEN}").json()
+    body = client.post(f"/api/ack/{TOKEN}", json={}).json()
     assert "2 hours after pickup" in body["detail"]
 
 
@@ -199,8 +207,12 @@ def test_the_arrival_button_opens_thirty_minutes_before_pickup(
     assert client.get(f"/api/ack/{TOKEN}").json()["can_arrive"] is can_arrive
 
 
-def test_a_passenger_never_gets_an_arrival_button(client, monkeypatch):
+def test_the_passenger_gets_an_arrival_button_in_the_same_window(client, monkeypatch):
+    """Since 2 Dec 2026 the passenger also presses "I've arrived" at the pickup point."""
+    monkeypatch.setattr(acks, "now", lambda: PICKUP - timedelta(minutes=10))
     _serve(monkeypatch, summary(role="passenger"), acknowledged=(None, None))
+    assert client.get(f"/api/ack/{TOKEN}").json()["can_arrive"] is True
+    monkeypatch.setattr(acks, "now", lambda: PICKUP - timedelta(minutes=31))
     assert client.get(f"/api/ack/{TOKEN}").json()["can_arrive"] is False
 
 
@@ -254,7 +266,7 @@ def test_arrival_inside_the_window_is_recorded(client, monkeypatch):
     _serve(monkeypatch, summary(role="driver"))
     arrived = PICKUP - timedelta(minutes=20)
 
-    async def fake_arrive_impl(booking_id):
+    async def fake_arrive_impl(booking_id, role="driver"):
         return arrived
 
     monkeypatch.setattr(acks, "arrive", fake_arrive_impl)
@@ -262,7 +274,22 @@ def test_arrival_inside_the_window_is_recorded(client, monkeypatch):
     assert body["arrived_at"] == (PICKUP - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def test_a_passenger_link_cannot_confirm_arrival(client, monkeypatch):
+def test_a_passenger_link_confirms_the_passengers_own_arrival(client, monkeypatch):
+    monkeypatch.setattr(acks, "now", lambda: PICKUP - timedelta(minutes=5))
+    _serve(monkeypatch, summary(role="passenger"))
+    roles = []
+
+    async def fake_arrive(booking_id, role="driver"):
+        roles.append(role)
+        return PICKUP - timedelta(minutes=5)
+
+    monkeypatch.setattr(acks, "arrive", fake_arrive)
+    assert client.post(f"/api/ack/{TOKEN}", json={"action": "arrive"}).status_code == 200
+    assert roles == ["passenger"], "the passenger's link records the passenger, never the driver"
+
+
+def test_arrival_is_refused_before_its_window_for_either(client, monkeypatch):
+    monkeypatch.setattr(acks, "now", lambda: PICKUP - timedelta(minutes=45))
     _serve(monkeypatch, summary(role="passenger"))
     assert client.post(f"/api/ack/{TOKEN}", json={"action": "arrive"}).status_code == 409
 

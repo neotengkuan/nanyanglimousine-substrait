@@ -145,7 +145,8 @@ async def test_arrival_stamps_its_own_column_not_the_acknowledgement(monkeypatch
     arrived = await acks.arrive(7)
     assert arrived and row["acknowledged_at"] is None
     assert all("acknowledged_at" not in sql for sql in executed)
-    assert "role = 'driver'" in executed[0], "only the driver can arrive"
+    assert "role = %s" in executed[0], "the role is a parameter: driver by default"
+    assert await acks.arrive(7, "pilot") is None, "only driver and passenger can arrive"
 
 
 @pytest.mark.asyncio

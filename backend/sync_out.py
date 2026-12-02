@@ -1,0 +1,109 @@
+"""Shared acknowledgements (2 Dec 2026): tell the other systems what happened here.
+
+The booking runs in two systems side by side (AWS and Microsoft Power Platform), and the
+chat's copy of each booking sits in DynamoDB. When a driver or passenger acknowledges,
+arrives, rates the trip or changes their details through this app's link, the same event is
+sent on, so no system escalates a booking that was in fact acknowledged in the other:
+
+  * Power Automate: an HTTP-trigger flow (POWER_AUTOMATE_ACK_URL) that updates the booking
+    row in Dataverse.
+  * DynamoDB: the chatbot API's /ack-copy route (CHAT_API_URL + CHAT_API_KEY), which updates
+    the booking's item in nanyang-leads.
+
+The reverse direction is POST /api/intake/acks: Power Automate calls it when someone
+acknowledges through its own link. An event that arrived from Power Automate is not sent back
+to it (no loops) but still goes to DynamoDB.
+
+Sending happens after the person's tap is recorded and never raises: a slow or broken
+partner must not cost anyone their acknowledgement. Each failure is logged.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import urllib.request
+from datetime import datetime
+
+from starlette.concurrency import run_in_threadpool
+
+log = logging.getLogger(__name__)
+
+EVENTS = ("ack", "arrival", "feedback", "details")
+TIMEOUT_SECONDS = 8
+
+
+def targets() -> list[tuple[str, str, dict]]:
+    """(name, url, headers) for each partner that is configured. Read on every call so a
+    setting changed with set_one.sh takes effect without a code change."""
+    out = []
+    pa = (os.environ.get("POWER_AUTOMATE_ACK_URL") or "").strip()
+    if pa:
+        out.append(("power_automate", pa, {}))
+    chat_url = (os.environ.get("CHAT_API_URL") or "").strip().rstrip("/")
+    chat_key = (os.environ.get("CHAT_API_KEY") or "").strip()
+    if chat_url and chat_key:
+        out.append(("dynamodb", f"{chat_url}/ack-copy", {"x-api-key": chat_key}))
+    return out
+
+
+def _iso(value) -> str | None:
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%dT%H:%M:%S")
+    return str(value) if value else None
+
+
+def payload(*, external_ref: str | None, reference: str, role: str, event: str,
+            at, rating: int | None = None, comment: str | None = None,
+            details: dict | None = None, source: str = "aws") -> dict:
+    """The event as both partners receive it. Pure.
+
+    `booking_id` is the chat's own ID (LBS-...), which is the key in Dataverse and in
+    DynamoDB; a booking made directly in this app has none, and its `reference` is used.
+    """
+    return {
+        "booking_id": external_ref or reference,
+        "reference": reference,
+        "role": role,
+        "event": event,
+        "at": _iso(at),
+        "rating": rating,
+        "comment": comment,
+        "details": details or {},
+        "source": source,
+    }
+
+
+def _post(url: str, headers: dict, body: dict) -> int:
+    data = json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="POST",
+                                 headers={"Content-Type": "application/json", **headers})
+    with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:   # noqa: S310 (configured URL)
+        return resp.status
+
+
+async def send(body: dict) -> dict[str, str]:
+    """Send one event to every partner except where it came from. Never raises.
+    Returns {partner: "ok" | "error: ..."} for the log and the tests."""
+    results: dict[str, str] = {}
+    for name, url, headers in targets():
+        if body.get("source") == name:
+            continue
+        try:
+            status = await run_in_threadpool(_post, url, headers, body)
+            results[name] = "ok" if 200 <= status < 300 else f"error: HTTP {status}"
+        except Exception as exc:   # noqa: BLE001 — a partner's failure is logged, not raised
+            results[name] = f"error: {type(exc).__name__}"
+        if results[name] != "ok":
+            log.warning("shared acknowledgement to %s failed for %s: %s",
+                        name, body.get("booking_id"), results[name])
+    return results
+
+
+def send_soon(body: dict) -> None:
+    """Fire and forget, so the person's page answers at once."""
+    try:
+        asyncio.get_running_loop().create_task(send(body))
+    except RuntimeError:
+        log.warning("no event loop: shared acknowledgement not sent for %s", body.get("booking_id"))

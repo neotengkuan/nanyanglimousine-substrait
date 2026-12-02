@@ -60,6 +60,17 @@ ARRIVAL_WINDOW = ARRIVAL_REMINDER_AT
 
 RULE_MISSING_ACK = "missing-ack"
 RULE_DRIVER_ARRIVAL = "driver-arrival"
+# Since 2 Dec 2026 the passenger also presses "I've arrived" (T-15 request, case at pickup).
+RULE_PASSENGER_ARRIVAL = "passenger-arrival"
+# After the trip: the feedback request (1 to 5 stars) goes FEEDBACK_AFTER past pickup.
+RULE_FEEDBACK = "feedback"
+FEEDBACK_AFTER = timedelta(hours=2)
+FEEDBACK_UNTIL = timedelta(hours=24)
+# How far *back* the candidate query looks, so the arrival cases that open at pickup are
+# still seen on the next 5-minute run. Before 2 Dec 2026 the window started at "now", so a
+# booking whose pickup had just passed was never read again and its arrival case could not
+# open (it needed a run at the exact minute of pickup).
+LOOKBACK = timedelta(minutes=30)
 # At T-60, the two things that make every later rule moot: nobody to drive, and a trip the
 # office never confirmed. Both are checked from the same candidates as the acknowledgement
 # rule, so they cost no extra query.
@@ -117,10 +128,14 @@ def rules_for(booking: dict, now: datetime) -> list[str]:
 
 
 def _rules_at_or_after_pickup(booking: dict, now: datetime) -> list[str]:
-    """The arrival case, which opens at pickup and not a minute before."""
+    """The arrival cases, which open at pickup and not a minute before: one for the driver,
+    one for the passenger, so staff can see which of them is missing."""
+    fired = []
     if booking.get("driver_arrived_at") is None:
-        return [RULE_DRIVER_ARRIVAL]
-    return []
+        fired.append(RULE_DRIVER_ARRIVAL)
+    if booking.get("passenger_arrived_at") is None:
+        fired.append(RULE_PASSENGER_ARRIVAL)
+    return fired
 
 
 def reminders_due(booking: dict, now: datetime) -> list[str]:
@@ -143,8 +158,9 @@ def reminders_due(booking: dict, now: datetime) -> list[str]:
         if (booking.get("driver_acked_at") is None
                 or booking.get("passenger_acked_at") is None):
             due.append(RULE_MISSING_ACK)
-    # T-15: ask the driver about arrival.
-    if until <= ARRIVAL_REMINDER_AT and booking.get("driver_arrived_at") is None:
+    # T-15: ask the driver and the passenger to press "I've arrived" when they are there.
+    if until <= ARRIVAL_REMINDER_AT and (booking.get("driver_arrived_at") is None
+                                         or booking.get("passenger_arrived_at") is None):
         due.append(RULE_DRIVER_ARRIVAL)
     return due
 
@@ -159,6 +175,10 @@ def reason_for(rule: str, booking: dict, now: datetime) -> str:
     if rule == RULE_DRIVER_ARRIVAL:
         return (
             f"driver has not confirmed arrival — {reference} picks up in {minutes} min"
+        )
+    if rule == RULE_PASSENGER_ARRIVAL:
+        return (
+            f"passenger has not confirmed arrival — {reference} picks up in {minutes} min"
         )
     missing = []
     if booking.get("driver_acked_at") is None:
@@ -176,16 +196,17 @@ async def candidates(now: datetime) -> list[dict]:
     One query, because this runs on every page open: a per-booking read would turn a
     busy morning into hundreds of round trips.
     """
-    start, end = now, now + ACK_WINDOW
+    start, end = now - LOOKBACK, now + ACK_WINDOW
     return await db.fetch_all(
         """
         SELECT b.id AS booking_id, b.reference, b.status, b.pickup_at,
                b.pickup_location, b.dropoff_location, b.vehicle_key, b.driver_name,
-               b.driver_email, b.customer_email, b.driver_phone, b.customer_phone,
+               b.driver_email, b.customer_email, b.driver_phone, b.customer_phone, b.driver_plate,
                b.reminder_ack_sent_at, b.reminder_arrival_sent_at,
                MAX(CASE WHEN a.role = 'driver'    THEN a.acknowledged_at END) AS driver_acked_at,
                MAX(CASE WHEN a.role = 'passenger' THEN a.acknowledged_at END) AS passenger_acked_at,
-               MAX(CASE WHEN a.role = 'driver'    THEN a.arrived_at      END) AS driver_arrived_at
+               MAX(CASE WHEN a.role = 'driver'    THEN a.arrived_at      END) AS driver_arrived_at,
+               MAX(CASE WHEN a.role = 'passenger' THEN a.arrived_at      END) AS passenger_arrived_at
         FROM bookings b
         LEFT JOIN booking_acknowledgements a ON a.booking_id = b.id
         WHERE b.status NOT IN ('cancelled', 'completed')
@@ -193,7 +214,7 @@ async def candidates(now: datetime) -> list[dict]:
           AND b.pickup_at < %s
         GROUP BY b.id, b.reference, b.status, b.pickup_at,
                  b.pickup_location, b.dropoff_location, b.vehicle_key, b.driver_name,
-                 b.driver_email, b.customer_email, b.driver_phone, b.customer_phone,
+                 b.driver_email, b.customer_email, b.driver_phone, b.customer_phone, b.driver_plate,
                  b.reminder_ack_sent_at, b.reminder_arrival_sent_at
         ORDER BY b.pickup_at
         """,
@@ -206,7 +227,42 @@ async def candidates(now: datetime) -> list[dict]:
 RULE_REMINDER = {
     RULE_MISSING_ACK: reminders.KIND_ACK,
     RULE_DRIVER_ARRIVAL: reminders.KIND_ARRIVAL,
+    RULE_FEEDBACK: reminders.KIND_FEEDBACK,
 }
+
+
+def feedback_due(booking: dict, now: datetime) -> bool:
+    """Whether the after-trip feedback request is due. Pure. From pickup + 2 h for a day,
+    for trips that were not cancelled, while someone has not rated yet."""
+    if booking.get("status") == "cancelled":
+        return False
+    since = now - booking["pickup_at"]
+    if not FEEDBACK_AFTER <= since <= FEEDBACK_UNTIL:
+        return False
+    return booking.get("driver_rated_at") is None or booking.get("passenger_rated_at") is None
+
+
+async def feedback_candidates(now: datetime) -> list[dict]:
+    """Trips that picked up between 24 h and 2 h ago: the feedback request's window."""
+    return await db.fetch_all(
+        """
+        SELECT b.id AS booking_id, b.reference, b.status, b.pickup_at,
+               b.pickup_location, b.dropoff_location, b.vehicle_key, b.driver_name,
+               b.driver_email, b.customer_email, b.driver_phone, b.customer_phone, b.driver_plate,
+               MAX(CASE WHEN a.role = 'driver'    THEN a.rated_at END) AS driver_rated_at,
+               MAX(CASE WHEN a.role = 'passenger' THEN a.rated_at END) AS passenger_rated_at
+        FROM bookings b
+        LEFT JOIN booking_acknowledgements a ON a.booking_id = b.id
+        WHERE b.status <> 'cancelled'
+          AND b.pickup_at >= %s
+          AND b.pickup_at <= %s
+        GROUP BY b.id, b.reference, b.status, b.pickup_at,
+                 b.pickup_location, b.dropoff_location, b.vehicle_key, b.driver_name,
+                 b.driver_email, b.customer_email, b.driver_phone, b.customer_phone, b.driver_plate
+        ORDER BY b.pickup_at
+        """,
+        (now - FEEDBACK_UNTIL, now - FEEDBACK_AFTER),
+    )
 
 async def run(now: datetime | None = None, base_url: str | None = None) -> dict:
     """Run the check once. Returns {'created': n, 'reminded': n, 'ran_at': iso}.
@@ -230,6 +286,9 @@ async def run(now: datetime | None = None, base_url: str | None = None) -> dict:
         for rule in reminders_due(booking, moment):
             if await _remind(booking, rule, moment, base_url):
                 reminded += 1
+    for booking in await feedback_candidates(moment):
+        if feedback_due(booking, moment) and await _remind(booking, RULE_FEEDBACK, moment, base_url):
+            reminded += 1
 
     created = 0
     for booking in rows:

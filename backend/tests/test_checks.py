@@ -23,7 +23,12 @@ NOW = datetime(2026, 11, 25, 18, 0)
 
 def booking(minutes_from_now=30, driver_acked=False, passenger_acked=False,
             driver_arrived=False, status="confirmed", booking_id=7, reference="NL-ABC123",
-            driver_name="Ravi Kumar"):
+            driver_name="Ravi Kumar", passenger_arrived=None):
+    # Since 2 Dec 2026 the passenger also presses "I've arrived". Unless a test says
+    # otherwise the passenger does what the driver did, so the older tests keep meaning
+    # "everyone arrived" or "nobody arrived".
+    if passenger_arrived is None:
+        passenger_arrived = driver_arrived
     return {
         "booking_id": booking_id,
         "reference": reference,
@@ -32,6 +37,7 @@ def booking(minutes_from_now=30, driver_acked=False, passenger_acked=False,
         "driver_acked_at": NOW if driver_acked else None,
         "passenger_acked_at": NOW if passenger_acked else None,
         "driver_arrived_at": NOW if driver_arrived else None,
+        "passenger_arrived_at": NOW if passenger_arrived else None,
         # Columns the real candidate query returns; reminders read them.
         "pickup_location": "Marina Bay Sands", "dropoff_location": "Raffles Hotel",
         "vehicle_key": "toyota_alphard_vellfire", "driver_name": driver_name,
@@ -70,7 +76,7 @@ def test_acknowledging_the_trip_does_not_confirm_arrival():
     assert "driver-arrival" in checks.reminders_due(b, NOW), "but the ask has gone"
     at_pickup = booking(minutes_from_now=0, driver_acked=True, passenger_acked=True,
                         driver_arrived=False)
-    assert checks.rules_for(at_pickup, NOW) == ["driver-arrival"]
+    assert checks.rules_for(at_pickup, NOW) == ["driver-arrival", "passenger-arrival"]
 
 
 def test_arrival_within_15_minutes_clears_the_arrival_rule():
@@ -152,7 +158,7 @@ async def test_one_case_per_rule_per_booking(monkeypatch, written):
     monkeypatch.setattr(checks.db, "fetch_all", fake_all)
     result = await checks.run(NOW)
 
-    assert result["created"] == 1, "after pickup with nobody arrived: the arrival case"
+    assert result["created"] == 2, "after pickup with nobody arrived: one arrival case each"
     assert all(c["light"] == "RED" and c["origin"] == "check" for c in written)
     assert all(c["booking_reference"] == "NL-A" for c in written)
 
@@ -180,7 +186,9 @@ async def test_one_query_for_the_whole_page_open(monkeypatch, written):
 
     monkeypatch.setattr(checks.db, "fetch_all", fake_all)
     await checks.run(NOW)
-    assert calls["n"] == 1, "a busy morning must not be 50 separate queries"
+    # One query for the upcoming trips and one for the after-trip feedback: never one per
+    # booking.
+    assert calls["n"] == 2, "a busy morning must not be 50 separate queries"
 
 
 @pytest.mark.asyncio
@@ -188,14 +196,16 @@ async def test_the_query_only_looks_at_upcoming_bookings(monkeypatch):
     seen = {}
 
     async def fake_all(sql, args=()):
-        seen["sql"] = " ".join(sql.split())
-        seen["args"] = args
+        seen.setdefault("sql", " ".join(sql.split()))   # the first query: the upcoming trips
+        seen.setdefault("args", args)
         return []
 
     monkeypatch.setattr(checks.db, "fetch_all", fake_all)
     await checks.run(NOW)
     assert "pickup_at >= %s" in seen["sql"] and "pickup_at < %s" in seen["sql"]
-    assert seen["args"] == (NOW, NOW + timedelta(minutes=60))
+    # From 30 minutes back (2 Dec 2026), so the arrival cases that open at pickup are still
+    # seen on the next run; before, a pickup that had just passed was never read again.
+    assert seen["args"] == (NOW - timedelta(minutes=30), NOW + timedelta(minutes=60))
     assert "cancelled" in seen["sql"] and "completed" in seen["sql"]
 
 
@@ -314,6 +324,7 @@ async def test_repeated_runs_create_nothing_new(monkeypatch):
         return True
 
     monkeypatch.setattr(checks, "candidates", fake_candidates)
+    monkeypatch.setattr(checks, "feedback_candidates", lambda now: _coro([]))
     monkeypatch.setattr(checks.cases, "create_case", fake_create)
     monkeypatch.setattr(checks.cases, "get_case", lambda cid: _coro({"id": 1, "light": "RED"}))
     monkeypatch.setattr(checks.cases, "set_reminder", lambda *a: _coro(None))
@@ -356,7 +367,7 @@ def test_acknowledgement_opens_a_case_only_after_its_grace(minutes, expected):
     (10, []),
     (5, []),                      # inside the grace — the driver may still be arriving
     (1, []),
-    (0, ["driver-arrival"]),      # case opens at pickup
+    (0, ["driver-arrival", "passenger-arrival"]),      # cases open at pickup, one per person
 ])
 def test_arrival_opens_a_case_only_at_pickup(minutes, expected):
     fired = checks.rules_for(
@@ -414,7 +425,7 @@ def test_t_minus_5_opens_no_arrival_case_but_pickup_does():
     at_5 = booking(minutes_from_now=5, driver_acked=True, passenger_acked=True)
     at_0 = booking(minutes_from_now=0, driver_acked=True, passenger_acked=True)
     assert checks.rules_for(at_5, NOW) == [], "T-5 is inside the grace"
-    assert checks.rules_for(at_0, NOW) == ["driver-arrival"], "pickup is the deadline"
+    assert checks.rules_for(at_0, NOW) == ["driver-arrival", "passenger-arrival"], "pickup is the deadline"
 
 
 def test_the_ack_request_still_goes_at_t_minus_60_despite_the_grace():
@@ -428,3 +439,56 @@ def test_the_arrival_request_still_goes_at_t_minus_15_despite_the_grace():
     b = booking(minutes_from_now=15, driver_acked=True, passenger_acked=True)
     assert checks.reminders_due(b, NOW) == ["driver-arrival"]
     assert checks.rules_for(b, NOW) == []
+
+
+# ------------------------------------------- passenger arrival and feedback (2 Dec 2026)
+
+def test_only_the_person_missing_gets_an_arrival_case():
+    driver_only = booking(minutes_from_now=0, driver_acked=True, passenger_acked=True,
+                          driver_arrived=True, passenger_arrived=False)
+    assert checks.rules_for(driver_only, NOW) == ["passenger-arrival"]
+    passenger_only = booking(minutes_from_now=0, driver_acked=True, passenger_acked=True,
+                             driver_arrived=False, passenger_arrived=True)
+    assert checks.rules_for(passenger_only, NOW) == ["driver-arrival"]
+
+
+def test_the_arrival_request_goes_while_either_has_not_arrived():
+    b = booking(minutes_from_now=10, driver_acked=True, passenger_acked=True,
+                driver_arrived=True, passenger_arrived=False)
+    assert "driver-arrival" in checks.reminders_due(b, NOW)
+    both = booking(minutes_from_now=10, driver_acked=True, passenger_acked=True, driver_arrived=True)
+    assert checks.reminders_due(both, NOW) == []
+
+
+def test_a_just_passed_pickup_still_opens_its_arrival_case(monkeypatch, written):
+    """The lookback fix: pickup 4 minutes ago, nobody arrived, on the next 5-minute run."""
+    rows = [booking(booking_id=3, minutes_from_now=-4, driver_acked=True, passenger_acked=True)]
+
+    async def fake_all(sql, args=()):
+        return rows if "acknowledged_at" in sql else []
+
+    monkeypatch.setattr(checks.db, "fetch_all", fake_all)
+    result = asyncio_run(checks.run(NOW, "https://x"))
+    assert {c["open_key"] for c in written} == {"check:3:driver-arrival", "check:3:passenger-arrival"}
+    assert result["created"] == 2
+
+
+def asyncio_run(coro):
+    import asyncio
+    return asyncio.run(coro)
+
+
+@pytest.mark.parametrize("hours_ago, due", [(1, False), (2, True), (10, True), (24, True), (25, False)])
+def test_feedback_is_asked_from_two_hours_after_pickup_for_a_day(hours_ago, due):
+    b = {"status": "completed", "pickup_at": NOW - timedelta(hours=hours_ago),
+         "driver_rated_at": None, "passenger_rated_at": None}
+    assert checks.feedback_due(b, NOW) is due
+
+
+def test_feedback_is_not_asked_once_both_rated_or_when_cancelled():
+    rated = {"status": "completed", "pickup_at": NOW - timedelta(hours=3),
+             "driver_rated_at": NOW, "passenger_rated_at": NOW}
+    assert checks.feedback_due(rated, NOW) is False
+    cancelled = {"status": "cancelled", "pickup_at": NOW - timedelta(hours=3),
+                 "driver_rated_at": None, "passenger_rated_at": None}
+    assert checks.feedback_due(cancelled, NOW) is False

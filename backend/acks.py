@@ -156,7 +156,8 @@ async def resolve(token: str) -> dict | None:
     row = await db.fetch_one(
         f"""
         SELECT {_BOOKING_FIELDS},
-               a.role, a.acknowledged_at, a.arrived_at, a.feedback_light
+               a.role, a.acknowledged_at, a.arrived_at, a.feedback_light,
+               a.rating, a.rated_at, b.external_ref
         FROM booking_acknowledgements a
         JOIN bookings b ON b.id = a.booking_id
         WHERE a.token = %s
@@ -166,7 +167,7 @@ async def resolve(token: str) -> dict | None:
     if row is None:
         return None
     out = dict(row)
-    for key in ("acknowledged_at", "arrived_at", "pickup_at"):
+    for key in ("acknowledged_at", "arrived_at", "pickup_at", "rated_at"):
         if out.get(key) is not None:
             out[key] = _iso(out[key])
     return out
@@ -195,19 +196,122 @@ async def acknowledge(booking_id: int, role: str, feedback: str | None = None) -
     return row["acknowledged_at"] if row else None
 
 
-async def arrive(booking_id: int) -> datetime | None:
-    """Record the driver's arrival once. Returns the timestamp on record."""
+async def arrive(booking_id: int, role: str = "driver") -> datetime | None:
+    """Record arrival at the pickup point once, for the driver or (since 2 Dec 2026) the
+    passenger: each presses "I've arrived" only when they are actually there."""
+    if role not in ROLES:
+        return None
     at = now()
     await db.execute(
         """
         UPDATE booking_acknowledgements
         SET arrived_at = %s
-        WHERE booking_id = %s AND role = 'driver' AND arrived_at IS NULL
+        WHERE booking_id = %s AND role = %s AND arrived_at IS NULL
         """,
-        (at, booking_id),
+        (at, booking_id, role),
     )
-    row = await get(booking_id, "driver")
+    row = await get(booking_id, role)
     return row["arrived_at"] if row else None
+
+
+# ------------------------------------------------------------------ after-trip feedback
+#
+# A star rating (1 to 5) and a message, from the passenger and from the driver. It opens at
+# pickup and stays open FEEDBACK_FOR after it, which is why a link now lives longer than the
+# 2-hour acknowledgement window: acknowledging and arriving still close at pickup + 2 h, and
+# only feedback stays open after that.
+FEEDBACK_FOR = timedelta(days=7)
+
+
+def link_alive(pickup_at: datetime, at: datetime | None = None) -> bool:
+    """Whether the link opens at all (for feedback, up to 7 days after pickup)."""
+    return (at or now()) <= pickup_at + FEEDBACK_FOR
+
+
+def feedback_open(pickup_at: datetime, at: datetime | None = None) -> bool:
+    moment = at or now()
+    return pickup_at <= moment <= pickup_at + FEEDBACK_FOR
+
+
+async def rate(booking_id: int, role: str, rating: int, comment: str | None) -> datetime | None:
+    """Record the rating once (a second submission keeps the first). Returns rated_at."""
+    if role not in ROLES or not 1 <= int(rating) <= 5:
+        return None
+    await db.execute(
+        """
+        UPDATE booking_acknowledgements
+        SET rating = %s, rating_comment = %s, rated_at = %s
+        WHERE booking_id = %s AND role = %s AND rated_at IS NULL
+        """,
+        (int(rating), (comment or "").strip()[:1000] or None, now(), booking_id, role),
+    )
+    row = await get(booking_id, role)
+    return row["rated_at"] if row else None
+
+
+# ------------------------------------------------------------------ update my details
+#
+# Each person may change their own contact details only, never the trip: a new time or
+# address changes the fare, so those still go through staff. Field -> bookings column.
+DETAIL_FIELDS = {
+    "passenger": {
+        "name": ("customer_name", 120), "phone": ("customer_phone", 40),
+        "email": ("customer_email", 254), "wechat_id": ("wechat_id", 80),
+        "flight_number": ("flight_number", 20), "pickup_note": ("notes", 1000),
+    },
+    "driver": {
+        "name": ("driver_name", 120), "phone": ("driver_phone", 40),
+        "email": ("driver_email", 254), "car_plate": ("driver_plate", 20),
+    },
+}
+# Fields that must never be emptied: the booking needs a way to reach the passenger.
+REQUIRED_DETAILS = {"passenger": ("name", "phone", "email"), "driver": ()}
+
+
+def validate_details(role: str, values: dict) -> tuple[dict, str | None]:
+    """The accepted changes as {column: value}, or an error message. Pure."""
+    import re
+
+    allowed = DETAIL_FIELDS.get(role)
+    if allowed is None:
+        return {}, "Unknown role."
+    out: dict = {}
+    for field, raw in values.items():
+        if field not in allowed or raw is None:
+            continue
+        column, limit = allowed[field]
+        value = str(raw).strip()
+        if len(value) > limit:
+            return {}, f"{field.replace('_', ' ').capitalize()} is too long."
+        if not value and field in REQUIRED_DETAILS[role]:
+            return {}, f"{field.replace('_', ' ').capitalize()} cannot be empty."
+        if field == "email" and value and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+            return {}, "That email address does not look right."
+        if field == "phone" and value and len(re.sub(r"\D", "", value)) < 8:
+            return {}, "Please give the phone number with its country code, e.g. +65 9123 4567."
+        if field in ("car_plate", "flight_number"):
+            value = value.upper()
+        out[column] = value or None
+    return out, None
+
+
+async def get_details(booking_id: int, role: str) -> dict:
+    allowed = DETAIL_FIELDS[role]
+    columns = ", ".join(column for column, _ in allowed.values())
+    row = await db.fetch_one(f"SELECT {columns} FROM bookings WHERE id = %s", (booking_id,))
+    row = row or {}
+    return {field: row.get(column) for field, (column, _) in allowed.items()}
+
+
+async def update_details(booking_id: int, role: str, changes: dict) -> None:
+    """`changes` comes from validate_details, so its keys are known column names."""
+    if not changes:
+        return
+    assignments = ", ".join(f"{column} = %s" for column in changes)
+    await db.execute(
+        f"UPDATE bookings SET {assignments} WHERE id = %s",
+        (*changes.values(), booking_id),
+    )
 
 
 async def set_feedback_light(booking_id: int, role: str, light: str) -> None:

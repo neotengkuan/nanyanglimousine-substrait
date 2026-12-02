@@ -242,14 +242,19 @@ def test_wanted_mirrors_the_email_rule():
     assert whatsapp.wanted(b, "ack") == [("driver", "+65 8111 2222"), ("passenger", "+65 9333 4444")]
     b["driver_acked_at"] = PICKUP
     assert whatsapp.wanted(b, "ack") == [("passenger", "+65 9333 4444")]
+    assert whatsapp.wanted(b, "arrival") == [("driver", "+65 8111 2222"), ("passenger", "+65 9333 4444")]
+    b["passenger_arrived_at"] = PICKUP
     assert whatsapp.wanted(b, "arrival") == [("driver", "+65 8111 2222")]
+    assert whatsapp.wanted(b, "feedback") == [("driver", "+65 8111 2222"), ("passenger", "+65 9333 4444")]
 
 
 def test_log_kinds_fit_the_column():
     for kind in ("ack", "arrival"):
         for role in ("driver", "passenger"):
             assert len(whatsapp.log_kind(kind, role)) <= 16
-    assert len({whatsapp.log_kind(k, r) for k in ("ack", "arrival") for r in ("driver", "passenger")}) == 4
+    kinds = ("ack", "arrival", "feedback")
+    assert all(len(whatsapp.log_kind(k, r)) <= 16 for k in kinds for r in ("driver", "passenger"))
+    assert len({whatsapp.log_kind(k, r) for k in kinds for r in ("driver", "passenger")}) == 6
 
 
 def test_reminder_link_carries_the_whole_message():
@@ -259,7 +264,8 @@ def test_reminder_link_carries_the_whole_message():
     parsed = urlparse(link)
     assert parsed.path == "/6591234567"
     body = parse_qs(parsed.query)["text"][0]
-    assert body == text and "Confirm arrival here" in body and ACK in body and "T1 & T2" in body
+    assert body == text and "I've arrived" in body and ACK in body and "T1 & T2" in body
+    assert f"{ACK}#details" in body, "every reminder carries the update-details link"
     assert whatsapp.link_for("123", text) is None
 
 

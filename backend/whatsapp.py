@@ -90,6 +90,7 @@ def url(
 # ---------------------------------------------------------------------------------------
 KIND_ACK = "ack"
 KIND_ARRIVAL = "arrival"
+KIND_FEEDBACK = "feedback"
 
 
 def mode() -> str:
@@ -105,15 +106,21 @@ def business_ready() -> bool:
 
 def log_kind(kind: str, role: str) -> str:
     """The `booking_reminders.kind` for one WhatsApp reminder (column is 16 characters)."""
-    return f"wa_{'arr' if kind == KIND_ARRIVAL else 'ack'}_{role}"[:16]
+    short = {KIND_ARRIVAL: "arr", KIND_FEEDBACK: "fb"}.get(kind, "ack")
+    return f"wa_{short}_{role}"[:16]
 
 
 def wanted(booking: dict, kind: str) -> list[tuple[str, str | None]]:
     """(role, phone) for everyone this reminder concerns. Pure; mirrors the email rule:
     only people who have not yet done their part, and arrival is for the driver only."""
-    if kind == KIND_ARRIVAL:
-        return [("driver", booking.get("driver_phone"))]
+    stamp = {KIND_ARRIVAL: "arrived_at", KIND_FEEDBACK: "rated_at"}.get(kind, "acked_at")
     out: list[tuple[str, str | None]] = []
+    if kind in (KIND_ARRIVAL, KIND_FEEDBACK):
+        if booking.get(f"driver_{stamp}") is None:
+            out.append(("driver", booking.get("driver_phone")))
+        if booking.get(f"passenger_{stamp}") is None:
+            out.append(("passenger", booking.get("customer_phone")))
+        return out
     if booking.get("driver_acked_at") is None:
         out.append(("driver", booking.get("driver_phone")))
     if booking.get("passenger_acked_at") is None:
@@ -124,8 +131,16 @@ def wanted(booking: dict, kind: str) -> list[tuple[str, str | None]]:
 def reminder_text(*, kind: str, role: str, reference: str, pickup_at: datetime | str,
                   pickup_location: str, link: str) -> str:
     """The reminder as one short WhatsApp message, matching the email's content."""
-    if kind == KIND_ARRIVAL:
-        first, action = "Please confirm you have arrived at the pickup point.", "Confirm arrival here"
+    details = f"\nUpdate your details: {link}#details"
+    if kind == KIND_FEEDBACK:
+        first, action, details = ("How was your trip? Please rate it 1 to 5 stars.",
+                                  "Rate the trip here", "")
+    elif kind == KIND_ARRIVAL and role == "driver":
+        first, action = ("Pickup in 15 minutes. Press \"I've arrived\" when you reach the pickup point.",
+                         "I've arrived")
+    elif kind == KIND_ARRIVAL:
+        first, action = ("Your chauffeur is on the way. Press \"I've arrived\" when you reach the pickup point.",
+                         "I've arrived")
     elif role == "driver":
         first, action = "You have a pickup to confirm.", "Please acknowledge here"
     else:
@@ -136,6 +151,7 @@ def reminder_text(*, kind: str, role: str, reference: str, pickup_at: datetime |
         f"Pickup {_when(pickup_at)} (Singapore time)\n"
         f"At {pickup_location or '—'}\n"
         f"{action}: {link}"
+        f"{details}"
     )
 
 
