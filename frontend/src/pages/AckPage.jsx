@@ -160,6 +160,73 @@ function DetailsForm({ token, role }) {
   );
 }
 
+// "Something is wrong" (2 Dec 2026), as in the Power Automate response flows. One quiet link
+// that opens a short form; sending it alerts the office at once (a RED case and an email).
+const RESPONSES = {
+  cancel: { label: "I no longer need this trip", ask: "Tell us why (optional)", send: "Ask the office to cancel" },
+  unable: { label: "I can't do this job", ask: "What happened? (optional)", send: "Tell the office now" },
+  help: { label: "I can't find my driver", ask: "Where are you exactly? (optional)", send: "Alert the office" },
+  issue: { label: "Report a problem", ask: "What is the problem?", send: "Alert the office" },
+};
+const DONE_TEXT = {
+  cancel: "You asked not to proceed",
+  unable: "You told us you can't do this job",
+  help: "You told us you can't find your driver",
+  issue: "You reported a problem",
+};
+
+function ResponseBox({ token, view, action, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const r = RESPONSES[action];
+
+  if (message || view.response === action) {
+    return (
+      <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">
+        <p className="font-semibold">{DONE_TEXT[action]}.</p>
+        <p className="mt-1">{message || "The office has been alerted and will contact you."}</p>
+      </div>
+    );
+  }
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-3 text-sm text-bone-400 underline">
+        {r.label}
+      </button>
+    );
+  }
+  const send = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.ackSubmit(token, { action, feedback: note.trim() || undefined });
+      setMessage(result.message || "The office has been alerted.");
+      onDone(action, result.responded_at);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-3 space-y-2">
+      <label className="label">{r.ask}</label>
+      <textarea rows={2} maxLength={1000} className="field" value={note} onChange={(e) => setNote(e.target.value)} />
+      <div className="flex gap-2">
+        <button type="button" onClick={send} disabled={busy}
+          className="btn-ghost flex-1 !border-red-500/50 !bg-red-500/10 !text-red-200">
+          {busy ? <Spinner className="h-4 w-4" /> : r.send}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="btn-ghost">Back</button>
+      </div>
+      {error && <Notice kind="error">{error}</Notice>}
+    </div>
+  );
+}
+
 function Summary({ view }) {
   return (
     <dl className="mt-5 grid gap-2 text-sm sm:grid-cols-2">
@@ -372,6 +439,12 @@ export default function AckPage() {
               {error && <Notice kind="error">{error}</Notice>}
             </form>
           )}
+          <ResponseBox
+            token={token}
+            view={view}
+            action={isDriver ? "unable" : "cancel"}
+            onDone={(response, responded_at) => setView((v) => ({ ...v, response, responded_at }))}
+          />
         </div>
         )}
 
@@ -398,6 +471,14 @@ export default function AckPage() {
               <p className="text-xs text-bone-500">
                 The "I've arrived" button opens 30 minutes before pickup.
               </p>
+            )}
+            {(view.can_arrive || arrived) && (
+              <ResponseBox
+                token={token}
+                view={view}
+                action={isDriver ? "issue" : "help"}
+                onDone={(response, responded_at) => setView((v) => ({ ...v, response, responded_at }))}
+              />
             )}
           </div>
         )}

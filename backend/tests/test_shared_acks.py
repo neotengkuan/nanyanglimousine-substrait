@@ -235,3 +235,123 @@ def test_power_automate_acknowledgement_is_recorded_here(client, monkeypatch, se
 
 async def _coro(value):
     return value
+
+
+# ------------------------------------------------- "something is wrong" answers
+
+@pytest.mark.parametrize("action, role, minutes, ok", [
+    ("cancel", "passenger", -50, True),     # 50 min before pickup
+    ("cancel", "driver", -50, False),       # only the passenger cancels
+    ("unable", "driver", -50, True),
+    ("cancel", "passenger", 5, False),      # after pickup: WhatsApp the office instead
+    ("help", "passenger", -10, True),       # inside the arrival window
+    ("help", "passenger", -40, False),      # before it opens (T-30)
+    ("issue", "driver", 30, True),          # still open after pickup, until + 2 h
+    ("issue", "passenger", -10, False),
+])
+def test_who_may_answer_what_and_when(action, role, minutes, ok):
+    pickup = NOW - timedelta(minutes=minutes)
+    assert (acks.response_allowed(action, role, pickup, NOW) is None) is ok
+
+
+@pytest.fixture
+def office(monkeypatch):
+    """Cases made, office emails and driver emails, without a database or Gmail."""
+    import main
+    seen = {"cases": [], "red_emails": [], "driver_emails": []}
+
+    async def fake_create(**kwargs):
+        seen["cases"].append(kwargs)
+        return len(seen["cases"])
+
+    async def fake_get(case_id):
+        return {"id": case_id, "light": "RED", **seen["cases"][case_id - 1]}
+
+    async def fake_notify(case):
+        seen["red_emails"].append(case["open_key"])
+
+    async def fake_one(sql, args=()):
+        return {"driver_email": "ravi@x.sg", "driver_name": "Ravi", "driver_phone": "+65 8111 2222",
+                "status": "confirmed"}
+
+    async def fake_respond(booking_id, role, action, note):
+        seen.setdefault("responses", []).append((role, action, note))
+        return NOW
+
+    monkeypatch.setattr(main.cases, "create_case", fake_create)
+    monkeypatch.setattr(main.cases, "get_case", fake_get)
+    monkeypatch.setattr(main.notify, "notify_red", fake_notify)
+    monkeypatch.setattr(main.notify, "config", lambda: ("office@x.sg", "pw", "owner@x.sg"))
+    monkeypatch.setattr(main.notify, "_send", lambda u, p, m: seen["driver_emails"].append(m["To"]))
+    monkeypatch.setattr(main.db, "fetch_one", fake_one)
+    monkeypatch.setattr(acks, "respond", fake_respond)
+    return seen
+
+
+def test_a_passenger_cancel_alerts_the_office_and_the_driver(client, monkeypatch, sent, office):
+    serve(monkeypatch, summary(pickup=NOW + timedelta(minutes=50)))
+    r = client.post(f"/api/ack/{TOKEN}", json={"action": "cancel", "feedback": "Flight cancelled"})
+    assert r.status_code == 200 and "cancellation" in r.json()["message"]
+    assert office["responses"] == [("passenger", "cancel", "Flight cancelled")]
+    (case,) = office["cases"]
+    assert case["light"] == "RED" and case["open_key"] == "response:7:passenger:cancel"
+    assert office["red_emails"] == ["response:7:passenger:cancel"]
+    assert office["driver_emails"] == ["ravi@x.sg"], "the driver is told to hold"
+    assert sent[0]["event"] == "cancel" and sent[0]["comment"] == "Flight cancelled"
+
+
+def test_cant_find_driver_shows_the_drivers_number(client, monkeypatch, sent, office):
+    serve(monkeypatch, summary(pickup=NOW + timedelta(minutes=10)))
+    r = client.post(f"/api/ack/{TOKEN}", json={"action": "help"})
+    assert r.status_code == 200 and "+65 8111 2222" in r.json()["message"]
+    assert office["driver_emails"] == [], "only a cancel request emails the driver"
+
+
+def test_a_driver_cannot_cancel_for_the_passenger(client, monkeypatch, sent, office):
+    serve(monkeypatch, summary(role="driver", pickup=NOW + timedelta(minutes=50)))
+    assert client.post(f"/api/ack/{TOKEN}", json={"action": "cancel"}).status_code == 409
+    assert office["cases"] == [] and sent == []
+
+
+def test_a_cancel_from_power_automate_opens_a_case_without_a_second_email(client, monkeypatch, sent, office):
+    monkeypatch.setenv("INTAKE_TOKEN", "secret-token")
+
+    async def fake_one(sql, args=()):
+        return {"id": 7, "reference": "NL-ABC123", "external_ref": "LBS-1", "status": "confirmed"}
+
+    import main
+    monkeypatch.setattr(main.db, "fetch_one", fake_one)
+
+    async def fake_tokens(booking_id):
+        return {"driver": "d" * 43, "passenger": "p" * 43}
+
+    monkeypatch.setattr(acks, "ensure_tokens", fake_tokens)
+    body = {"booking_id": "LBS-1", "role": "passenger", "event": "cancel", "comment": "Changed plans"}
+    r = client.post("/api/intake/acks", json=body, headers={"X-Intake-Token": "secret-token"})
+    assert r.status_code == 200
+    assert office["cases"][0]["open_key"] == "response:7:passenger:cancel"
+    assert office["red_emails"] == [], "Power Automate has already emailed the office"
+    wrong = {**body, "role": "driver"}
+    assert client.post("/api/intake/acks", json=wrong, headers={"X-Intake-Token": "secret-token"}).status_code == 422
+
+
+def test_after_a_cancel_request_nothing_more_is_chased():
+    import checks
+    b = {"status": "confirmed", "pickup_at": NOW + timedelta(minutes=40), "driver_name": "Ravi",
+         "driver_acked_at": None, "passenger_acked_at": None, "driver_arrived_at": None,
+         "passenger_arrived_at": None, "passenger_response": "cancel", "driver_response": None}
+    assert checks.rules_for(b, NOW) == [] and checks.reminders_due(b, NOW) == []
+
+
+def test_an_unable_driver_is_not_chased_but_the_passenger_still_is():
+    import checks, reminders, whatsapp
+    b = {"status": "confirmed", "pickup_at": NOW + timedelta(minutes=40), "driver_name": "Ravi",
+         "driver_acked_at": None, "passenger_acked_at": NOW, "driver_arrived_at": None,
+         "passenger_arrived_at": None, "passenger_response": None, "driver_response": "unable",
+         "driver_email": "r@x.sg", "customer_email": "c@x.sg",
+         "driver_phone": "+6581112222", "customer_phone": "+6591234567"}
+    assert checks.rules_for(b, NOW) == [], "the unable case is the follow-up, not missing-ack"
+    assert [r for r, _ in reminders.recipients_wanted(b, "arrival")] == ["passenger"]
+    assert [r for r, _ in whatsapp.wanted(b, "arrival")] == ["passenger"]
+    b["pickup_at"] = NOW
+    assert checks.rules_for(b, NOW) == ["passenger-arrival"]

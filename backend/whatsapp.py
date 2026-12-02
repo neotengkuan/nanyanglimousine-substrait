@@ -110,7 +110,7 @@ def log_kind(kind: str, role: str) -> str:
     return f"wa_{short}_{role}"[:16]
 
 
-def wanted(booking: dict, kind: str) -> list[tuple[str, str | None]]:
+def _wanted_all(booking: dict, kind: str) -> list[tuple[str, str | None]]:
     """(role, phone) for everyone this reminder concerns. Pure; mirrors the email rule:
     only people who have not yet done their part, and arrival is for the driver only."""
     stamp = {KIND_ARRIVAL: "arrived_at", KIND_FEEDBACK: "rated_at"}.get(kind, "acked_at")
@@ -161,3 +161,13 @@ def link_for(phone: str | None, text: str) -> str | None:
     if number is None:
         return None
     return f"{WHATSAPP_BASE}/{number}?text={quote(text, safe='')}"
+
+
+
+def wanted(booking: dict, kind: str) -> list[tuple[str, str | None]]:
+    """Everyone this reminder concerns, minus a driver who has said "unable" (their RED case is
+    the follow-up; reminding them again is noise). Feedback after the trip still goes to all."""
+    out = _wanted_all(booking, kind)
+    if kind != "feedback" and booking.get("driver_response") == "unable":
+        out = [(role, contact) for role, contact in out if role != "driver"]
+    return out

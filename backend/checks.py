@@ -88,7 +88,30 @@ def window(now: datetime | None = None) -> tuple[datetime, datetime]:
     return moment, moment + ACK_WINDOW
 
 
+def _stopped(booking: dict) -> bool:
+    """The passenger asked not to proceed: the office is handling it (a RED case is already
+    open), so no reminder or case is raised about this booking until staff act."""
+    return booking.get("passenger_response") == "cancel"
+
+
+def _without_unable_driver(booking: dict, fired: list[str]) -> list[str]:
+    """A driver who said "unable" already has a RED case; chasing their acknowledgement or
+    arrival as well adds noise. The passenger's own rules still apply."""
+    if booking.get("driver_response") != "unable":
+        return fired
+    out = [r for r in fired if r != RULE_DRIVER_ARRIVAL]
+    if RULE_MISSING_ACK in out and booking.get("passenger_acked_at") is not None:
+        out.remove(RULE_MISSING_ACK)
+    return out
+
+
 def rules_for(booking: dict, now: datetime) -> list[str]:
+    if _stopped(booking):
+        return []
+    return _without_unable_driver(booking, _rules_for(booking, now))
+
+
+def _rules_for(booking: dict, now: datetime) -> list[str]:
     """Which **cases** a booking opens right now. Pure; testable to the minute.
 
     `booking` carries: pickup_at, driver_acked_at, passenger_acked_at, driver_arrived_at,
@@ -145,7 +168,7 @@ def reminders_due(booking: dict, now: datetime) -> list[str]:
     grace period is a property of the case, not of the request. Keeping the two decisions
     apart is what lets the request be sent early and the escalation wait.
     """
-    if booking.get("status") in _STATUSES_TO_SKIP:
+    if booking.get("status") in _STATUSES_TO_SKIP or _stopped(booking):
         return []
     pickup_at = booking["pickup_at"]
     if pickup_at < now:
@@ -206,7 +229,9 @@ async def candidates(now: datetime) -> list[dict]:
                MAX(CASE WHEN a.role = 'driver'    THEN a.acknowledged_at END) AS driver_acked_at,
                MAX(CASE WHEN a.role = 'passenger' THEN a.acknowledged_at END) AS passenger_acked_at,
                MAX(CASE WHEN a.role = 'driver'    THEN a.arrived_at      END) AS driver_arrived_at,
-               MAX(CASE WHEN a.role = 'passenger' THEN a.arrived_at      END) AS passenger_arrived_at
+               MAX(CASE WHEN a.role = 'passenger' THEN a.arrived_at      END) AS passenger_arrived_at,
+               MAX(CASE WHEN a.role = 'driver'    THEN a.response        END) AS driver_response,
+               MAX(CASE WHEN a.role = 'passenger' THEN a.response        END) AS passenger_response
         FROM bookings b
         LEFT JOIN booking_acknowledgements a ON a.booking_id = b.id
         WHERE b.status NOT IN ('cancelled', 'completed')

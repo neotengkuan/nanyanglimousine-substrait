@@ -157,7 +157,7 @@ async def resolve(token: str) -> dict | None:
         f"""
         SELECT {_BOOKING_FIELDS},
                a.role, a.acknowledged_at, a.arrived_at, a.feedback_light,
-               a.rating, a.rated_at, b.external_ref
+               a.rating, a.rated_at, a.response, a.responded_at, b.external_ref
         FROM booking_acknowledgements a
         JOIN bookings b ON b.id = a.booking_id
         WHERE a.token = %s
@@ -167,7 +167,7 @@ async def resolve(token: str) -> dict | None:
     if row is None:
         return None
     out = dict(row)
-    for key in ("acknowledged_at", "arrived_at", "pickup_at", "rated_at"):
+    for key in ("acknowledged_at", "arrived_at", "pickup_at", "rated_at", "responded_at"):
         if out.get(key) is not None:
             out[key] = _iso(out[key])
     return out
@@ -319,3 +319,57 @@ async def set_feedback_light(booking_id: int, role: str, light: str) -> None:
         "UPDATE booking_acknowledgements SET feedback_light = %s WHERE booking_id = %s AND role = %s",
         (light, booking_id, role),
     )
+
+
+# ------------------------------------------------------------------ the other answers
+#
+# Besides acknowledging and arriving, each person has one way to say "something is wrong",
+# exactly as in the Power Automate response flows (2 Dec 2026). Each opens a RED case so the
+# office acts at once. Answer: (which role may give it, in which window).
+RESPONSES = {
+    "cancel": ("passenger", "ack"),      # T-60: please do not proceed
+    "unable": ("driver", "ack"),         # T-60: I cannot do this job
+    "help": ("passenger", "arrival"),    # T-15: I cannot find my driver
+    "issue": ("driver", "arrival"),      # T-15: I have a problem at the pickup
+}
+
+RESPONSE_TEXT = {
+    "cancel": "passenger asks not to proceed with the trip",
+    "unable": "driver is unable to do the job — reassign",
+    "help": "passenger cannot find the driver",
+    "issue": "driver reports a problem at the pickup",
+}
+
+
+def response_allowed(action: str, role: str, pickup_at: datetime, at: datetime | None = None) -> str | None:
+    """None when this person may give this answer now, else why not. Pure."""
+    if action not in RESPONSES:
+        return "Unknown answer."
+    want_role, window = RESPONSES[action]
+    if role != want_role:
+        return "This answer is not available on this link."
+    moment = at or now()
+    if is_expired(pickup_at, moment):
+        return "This link has closed for answers."
+    if window == "ack" and moment >= pickup_at:
+        return "The pickup time has passed; please WhatsApp us."
+    if window == "arrival" and not arrival_open(pickup_at, moment):
+        opens = pickup_at - ARRIVE_OPENS
+        return f"This opens at {opens.strftime('%H:%M')}, 30 minutes before pickup."
+    return None
+
+
+async def respond(booking_id: int, role: str, action: str, note: str | None) -> datetime | None:
+    """Record the person's latest answer (a later answer replaces an earlier one)."""
+    if action not in RESPONSES or role not in ROLES:
+        return None
+    at = now()
+    await db.execute(
+        """
+        UPDATE booking_acknowledgements
+        SET response = %s, response_note = %s, responded_at = %s
+        WHERE booking_id = %s AND role = %s
+        """,
+        (action, (note or "").strip()[:1000] or None, at, booking_id, role),
+    )
+    return at

@@ -433,13 +433,16 @@ class AckView(BaseModel):
     can_rate: bool = False
     rating: int | None = None
     rated_at: str | None = None
+    # The person's latest "something is wrong" answer, if any (cancel | unable | help | issue).
+    response: str | None = None
+    responded_at: str | None = None
     # Whom the office has assigned. A driver should be able to see that the link they hold
     # is for them — and, if they have been given someone else's, that it is not.
     driver_name: str | None = None
 
 
 class AckIn(BaseModel):
-    action: str = Field(default="acknowledge", pattern="^(acknowledge|arrive|rate)$")
+    action: str = Field(default="acknowledge", pattern="^(acknowledge|arrive|rate|cancel|unable|help|issue)$")
     feedback: str | None = Field(default=None, max_length=1000)
     rating: int | None = Field(default=None, ge=1, le=5)
 
@@ -449,6 +452,9 @@ class AckResult(BaseModel):
     arrived_at: str | None
     already: bool
     rated_at: str | None = None
+    # For the "something is wrong" answers: when it was recorded and what happens next.
+    responded_at: str | None = None
+    message: str | None = None
 
 
 class DetailsIn(BaseModel):
@@ -468,7 +474,7 @@ class AckEventIn(BaseModel):
 
     booking_id: str = Field(min_length=3, max_length=40)   # the chat's ID (LBS-...) or our reference
     role: str = Field(pattern="^(driver|passenger)$")
-    event: str = Field(pattern="^(ack|arrival|feedback)$")
+    event: str = Field(pattern="^(ack|arrival|feedback|cancel|unable|help|issue)$")
     rating: int | None = Field(default=None, ge=1, le=5)
     comment: str | None = Field(default=None, max_length=1000)
 
@@ -1000,6 +1006,8 @@ async def get_acknowledgement(token: str):
         can_rate=acks.feedback_open(pickup_at) and not summary.get("rated_at"),
         rating=summary.get("rating"),
         rated_at=summary.get("rated_at"),
+        response=summary.get("response"),
+        responded_at=summary.get("responded_at"),
     )
 
 
@@ -1024,6 +1032,21 @@ async def submit_acknowledgement(token: str, body: AckIn):
         sync_out.send_soon(sync_out.payload(
             external_ref=summary.get("external_ref"), reference=summary["reference"],
             role=role, event=event, at=at, **extra))
+
+    if body.action in acks.RESPONSES:
+        # "Something is wrong" (2 Dec 2026), as in the Power Automate response flows: a RED
+        # case and an email to the office at once, and the answer shared with Dataverse.
+        problem = acks.response_allowed(body.action, role, pickup_at)
+        if problem:
+            raise HTTPException(status_code=409, detail=problem)
+        note = (body.feedback or "").strip() or None
+        responded_at = await acks.respond(booking_id, role, body.action, note)
+        await _open_response_case(booking_id, summary["reference"], summary.get("status"),
+                                  role, body.action, note, email_office=True)
+        shared(body.action, responded_at, comment=note)
+        return AckResult(acknowledged_at=summary["acknowledged_at"], arrived_at=summary["arrived_at"],
+                         already=False, responded_at=_iso(responded_at),
+                         message=await _response_message(booking_id, body.action))
 
     if body.action == "rate":
         # After the trip: 1 to 5 stars and a message, once. A low score opens a case so a
@@ -1108,6 +1131,68 @@ async def submit_acknowledgement(token: str, body: AckIn):
     )
 
 
+OFFICE_CONTACT = "WhatsApp +65 9619 1711 or WeChat neotengkuan"
+
+
+async def _open_response_case(booking_id: int, reference: str, status: str | None, role: str,
+                              action: str, note: str | None, email_office: bool) -> None:
+    """A RED case for a "something is wrong" answer. Deduped per person and answer. When the
+    answer came from Power Automate, the office has already been emailed by that flow."""
+    text = acks.RESPONSE_TEXT[action]
+    case_id = await cases.create_case(
+        origin="ack", light="RED",
+        message=f"{text}: {note or '(no note)'}",
+        reason=f"staff now: {text} — {reference}",
+        booking_reference=reference, booking_status=status,
+        open_key=f"response:{booking_id}:{role}:{action}",
+    )
+    if case_id is None or not email_office:
+        return
+    case = await cases.get_case(case_id)
+    if case is not None:
+        await notify.notify_red(case)
+    if action == "cancel":
+        await _tell_driver_cancel_requested(booking_id, reference)
+
+
+async def _tell_driver_cancel_requested(booking_id: int, reference: str) -> None:
+    """The driver hears at once that the passenger asked not to proceed (as Power Automate
+    does). Best effort: the case and the office email already carry it."""
+    row = await db.fetch_one("SELECT driver_email FROM bookings WHERE id = %s", (booking_id,))
+    to = (row or {}).get("driver_email")
+    configured = notify.config()
+    if not to or configured is None:
+        return
+    user, password, _owner = configured
+    from email.message import EmailMessage
+    message = EmailMessage()
+    message["From"] = user
+    message["To"] = to
+    message["Subject"] = f"Hold: passenger asked not to proceed — {reference}"
+    message.set_content(
+        f"The passenger on booking {reference} has asked not to proceed.\n\n"
+        f"Please do not go to the pickup until the office confirms. The office has been alerted "
+        f"and will contact you.\n\n— Nanyang Limousine\n")
+    try:
+        await run_in_threadpool(notify._send, user, password, message)
+    except Exception:   # noqa: BLE001
+        log.warning("could not email the driver about the cancel request on %s", reference, exc_info=True)
+
+
+async def _response_message(booking_id: int, action: str) -> str:
+    """What the person sees after answering."""
+    if action == "help":
+        row = await db.fetch_one("SELECT driver_name, driver_phone FROM bookings WHERE id = %s", (booking_id,))
+        driver = ""
+        if row and row.get("driver_phone"):
+            driver = f" Your driver {row.get('driver_name') or ''} is on {row['driver_phone']}.".replace("  ", " ")
+        return f"The office has been alerted.{driver} You can also {OFFICE_CONTACT}."
+    if action == "cancel":
+        return (f"Your request has been sent to the office, who will confirm the cancellation with "
+                f"you. Fees follow our cancellation policy. Questions: {OFFICE_CONTACT}.")
+    return f"The office has been alerted and will contact you. {OFFICE_CONTACT}."
+
+
 async def _details_summary(token: str) -> dict:
     """The booking behind a link, for the details page; same refusals as the ack page."""
     refusal = await _ack_refusal(token)
@@ -1170,7 +1255,14 @@ async def intake_ack(body: AckEventIn, x_intake_token: str | None = Header(defau
         raise HTTPException(status_code=404, detail="No booking with that ID.")
     booking_id = int(booking["id"])
     await acks.ensure_tokens(booking_id)
-    if body.event == "ack":
+    if body.event in acks.RESPONSES:
+        if acks.RESPONSES[body.event][0] != body.role:
+            raise HTTPException(status_code=422, detail=f"'{body.event}' is not a {body.role} answer.")
+        at = await acks.respond(booking_id, body.role, body.event, body.comment)
+        status = await db.fetch_one("SELECT status FROM bookings WHERE id = %s", (booking_id,))
+        await _open_response_case(booking_id, booking["reference"], (status or {}).get("status"),
+                                  body.role, body.event, body.comment, email_office=False)
+    elif body.event == "ack":
         at = await acks.acknowledge(booking_id, body.role, body.comment)
     elif body.event == "arrival":
         at = await acks.arrive(booking_id, body.role)

@@ -30,7 +30,7 @@ from starlette.concurrency import run_in_threadpool
 
 log = logging.getLogger(__name__)
 
-EVENTS = ("ack", "arrival", "feedback", "details")
+EVENTS = ("ack", "arrival", "feedback", "details", "cancel", "unable", "help", "issue")
 TIMEOUT_SECONDS = 8
 
 

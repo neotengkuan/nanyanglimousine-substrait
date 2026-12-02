@@ -166,7 +166,7 @@ async def _build_recipients(booking: dict, kind: str) -> list[Recipient]:
     ]
 
 
-def recipients_wanted(booking: dict, kind: str) -> list[tuple[str, str | None]]:
+def _recipients_wanted_all(booking: dict, kind: str) -> list[tuple[str, str | None]]:
     """(role, address-or-None) for everyone this reminder concerns. Pure.
 
     Used by the caller to tell "nothing to do" from "nothing we could do": a booking whose
@@ -243,3 +243,12 @@ async def send(booking: dict, kind: str, base_url: str) -> Outcome:
         failed=bool(errors),
         error=notify._redact("; ".join(errors), password) if errors else None,
     )
+
+
+def recipients_wanted(booking: dict, kind: str) -> list[tuple[str, str | None]]:
+    """Everyone this reminder concerns, minus a driver who has said "unable" (their RED case is
+    the follow-up; reminding them again is noise). Feedback after the trip still goes to all."""
+    out = _recipients_wanted_all(booking, kind)
+    if kind != "feedback" and booking.get("driver_response") == "unable":
+        out = [(role, contact) for role, contact in out if role != "driver"]
+    return out
