@@ -212,7 +212,7 @@ async def send(booking: dict, kind: str, base_url: str) -> Outcome:
     if configured is None:
         return Outcome(
             attempted=[r.role for r in recipients], skipped=skipped, failed=True,
-            error="email is not configured (GMAIL_USER / GMAIL_APP_PASSWORD)",
+            error="email is not configured (GMAIL_USER / GMAIL_APP_PASSWORD, or the MAIL_SMTP_* settings)",
         )
 
     user, password, _owner = configured

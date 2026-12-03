@@ -135,7 +135,7 @@ async def _send_email(booking: dict, role: str, address: str, link: str) -> str 
     """Send one confirmation. Returns an error text, or None when it went."""
     configured = notify.config()
     if configured is None:
-        return "email is not configured (GMAIL_USER / GMAIL_APP_PASSWORD)"
+        return "email is not configured (GMAIL_USER / GMAIL_APP_PASSWORD, or the MAIL_SMTP_* settings)"
     user, password, _owner = configured
     message = EmailMessage()
     message["From"] = user

@@ -1,6 +1,7 @@
 """Outgoing email: the owner alert on a RED case, and the acknowledgement reminders.
 
-Both go through Gmail SMTP with an App Password. One module, because there is one sender:
+Both go through Gmail SMTP with an App Password, or through Amazon SES from the company's own
+domain when the MAIL_SMTP_* settings are present (see below). One module, because there is one sender:
 `GMAIL_USER` is the Gmail account that authenticates, and it is also where the owner alert
 goes unless `OWNER_EMAIL` says otherwise.
 
@@ -26,6 +27,40 @@ SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 465          # implicit TLS
 TIMEOUT = 10
 
+# 3 Dec 2026: a second way to send, through Amazon SES (Simple Email Service) from the
+# company's own domain, e.g. bookings@nanyanglimousine.com. Gmail app passwords stop working
+# whenever the Gmail password changes; SES SMTP credentials do not. When MAIL_SMTP_USER and
+# MAIL_SMTP_PASSWORD are set, they win, and Gmail is not used:
+#   MAIL_SMTP_HOST      email-smtp.us-east-1.amazonaws.com (the SES region's SMTP endpoint)
+#   MAIL_SMTP_PORT      465 (implicit TLS), the default
+#   MAIL_SMTP_USER      the SES SMTP user name (not an email address)
+#   MAIL_SMTP_PASSWORD  the SES SMTP password (secret)
+#   MAIL_FROM           bookings@nanyanglimousine.com, on the verified domain; shown to
+#                       customers as "Nanyang Limousine <bookings@…>"
+#   MAIL_REPLY_TO       where replies go, e.g. nanyanglimousine@gmail.com (optional)
+
+
+def _ses() -> dict | None:
+    user = (os.getenv("MAIL_SMTP_USER") or "").strip()
+    password = (os.getenv("MAIL_SMTP_PASSWORD") or "").strip()
+    sender = (os.getenv("MAIL_FROM") or "").strip()
+    if not (user and password and sender):
+        return None
+    if "<" not in sender:
+        sender = f"Nanyang Limousine <{sender}>"
+    return {
+        "host": (os.getenv("MAIL_SMTP_HOST") or "email-smtp.us-east-1.amazonaws.com").strip(),
+        "port": int((os.getenv("MAIL_SMTP_PORT") or "465").strip() or 465),
+        "user": user, "password": password, "sender": sender,
+    }
+
+
+def provider() -> str:
+    """'ses', 'gmail' or 'none', for the email test and the logs."""
+    if _ses():
+        return "ses"
+    return "gmail" if config() else "none"
+
 STATE_SENT = "sent"
 STATE_SKIPPED = "skipped"
 STATE_FAILED = "failed"
@@ -38,6 +73,12 @@ def config() -> tuple[str, str, str] | None:
     `OWNER_EMAIL` when set (so a class demo can send from a Gmail account to a different
     inbox), otherwise to `GMAIL_USER` itself.
     """
+    ses = _ses()
+    if ses:
+        # The first item is what every message puts in From; _send logs in with the SES user.
+        owner = ((os.getenv("OWNER_EMAIL") or "").strip()
+                 or (os.getenv("GMAIL_USER") or "").strip() or ses["sender"])
+        return ses["sender"], ses["password"], owner
     user = (os.getenv("GMAIL_USER") or "").strip()
     password = (os.getenv("GMAIL_APP_PASSWORD") or "").strip()
     if not user or not password:
@@ -92,6 +133,15 @@ def _redact(text: str, secret: str | None) -> str:
 
 
 def _send(owner: str, password: str, message: EmailMessage) -> None:
+    ses = _ses()
+    if ses:
+        reply_to = (os.getenv("MAIL_REPLY_TO") or "").strip()
+        if reply_to and "Reply-To" not in message:
+            message["Reply-To"] = reply_to
+        with smtplib.SMTP_SSL(ses["host"], ses["port"], timeout=TIMEOUT) as smtp:
+            smtp.login(ses["user"], ses["password"])
+            smtp.send_message(message)
+        return
     with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=TIMEOUT) as smtp:
         smtp.login(owner, password)
         smtp.send_message(message)
