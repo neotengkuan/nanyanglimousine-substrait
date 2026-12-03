@@ -6,6 +6,7 @@ import HomePage from "./pages/HomePage.jsx";
 import TrackPage from "./pages/TrackPage.jsx";
 import AdminPage from "./pages/AdminPage.jsx";
 import CasesPage from "./pages/CasesPage.jsx";
+import ResultsPage from "./pages/ResultsPage.jsx";
 import AckPage from "./pages/AckPage.jsx";
 import CrossBorderPage from "./pages/CrossBorderPage.jsx";
 import ChatPage from "./pages/ChatPage.jsx";
@@ -73,6 +74,8 @@ export default function App() {
     page = <AdminPage />;
   } else if (path === "/admin/cases") {
     page = <CasesPage />;
+  } else if (path === "/admin/results") {
+    page = <ResultsPage />;
   } else if (path === "/chat") {
     page = <ChatPage navigate={navigate} company={company} />;
   } else if (!fleet || !company || !policy) {

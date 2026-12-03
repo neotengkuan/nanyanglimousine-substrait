@@ -188,6 +188,15 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
         </div>
       </div>
 
+      <label className="mt-2 flex w-fit items-center gap-1.5 text-xs text-bone-500">
+        <input
+          type="checkbox"
+          checked={Boolean(booking.test_booking)}
+          disabled={busy}
+          onChange={(e) => patch({ test_booking: e.target.checked })}
+        />
+        Test booking (left out of Results)
+      </label>
       {booking.driver_name && (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-bone-500">
           <CarIcon className="h-3.5 w-3.5" /> Chauffeur: <span className="text-bone-300">{booking.driver_name}</span>

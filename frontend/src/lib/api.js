@@ -93,6 +93,9 @@ export const api = {
   adminWhatsAppDue: (passcode) => request("/admin/whatsapp/due", { passcode }),
   adminWhatsAppSent: (passcode, bookingId, kind, role) =>
     request("/admin/whatsapp/sent", { method: "POST", body: { booking_id: bookingId, kind, role }, passcode }),
+  adminResults: (passcode) => request("/admin/results", { passcode }),
+  adminResultsSettings: (passcode, payload) =>
+    request("/admin/results/settings", { method: "PUT", body: payload, passcode }),
   adminCreateCase: (passcode, payload) =>
     request("/admin/cases", { method: "POST", body: payload, passcode }),
 

@@ -24,7 +24,7 @@ import os
 import re
 import secrets
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
@@ -33,6 +33,7 @@ import asyncio
 
 import acks
 import confirmations
+import results
 import cases
 import cases_ack
 import cases_chat
@@ -244,6 +245,7 @@ class Booking(BaseModel):
     driver_email: str | None
     admin_notes: str | None
     created_at: str
+    test_booking: bool = False
 
 
 class PublicBooking(BaseModel):
@@ -298,6 +300,8 @@ class StatusUpdate(BaseModel):
     driver_phone: str | None = Field(default=None, max_length=40)
     driver_email: str | None = Field(default=None, max_length=254)
     admin_notes: str | None = Field(default=None, max_length=2000)
+    # Kept out of the Results page (V16). Ticked on the dispatch board while testing.
+    test_booking: bool | None = None
 
 
 class CustomerMemoryRow(BaseModel):
@@ -746,6 +750,7 @@ def _row_to_booking(row: dict) -> Booking:
         driver_email=row.get("driver_email") if hasattr(row, "get") else row["driver_email"],
         admin_notes=row["admin_notes"],
         created_at=_iso(row["created_at"]),
+        test_booking=bool(row.get("test_booking") if hasattr(row, "get") else 0),
     )
 
 
@@ -2154,6 +2159,9 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
     if body.admin_notes is not None:
         sets.append("admin_notes = %s")
         args.append(body.admin_notes.strip() or None)
+    if body.test_booking is not None:
+        sets.append("test_booking = %s")
+        args.append(int(body.test_booking))
     if not sets:
         raise HTTPException(status_code=422, detail="Nothing to update.")
 
@@ -2167,6 +2175,7 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
 
     args.append(booking_id)
     await db.execute(f"UPDATE bookings SET {', '.join(sets)} WHERE id = %s", tuple(args))
+    await _stamp_milestones(booking_id)
 
     # A different driver means a different person holding the link. Reassigning the token
     # is what stops the old driver acknowledging — or worse, marking themselves arrived —
@@ -2183,6 +2192,51 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
     await confirmations.send({**dict(row), "booking_id": booking_id},
                              _base_url(request), chat.service_now())
     return _row_to_booking(row)
+
+
+async def _stamp_milestones(booking_id: int) -> None:
+    """First confirmed, first driver assigned, completed: each stamped once (V16), for the
+    Results page. COALESCE keeps the first time; a Reopen does not move it."""
+    now = chat.service_now()
+    try:
+        await db.execute(
+            """
+            UPDATE bookings SET
+              confirmed_at = CASE WHEN status IN ('confirmed','in_progress','completed')
+                                  THEN COALESCE(confirmed_at, %s) ELSE confirmed_at END,
+              driver_assigned_at = CASE WHEN driver_name IS NOT NULL AND driver_name <> ''
+                                        THEN COALESCE(driver_assigned_at, %s) ELSE driver_assigned_at END,
+              completed_at = CASE WHEN status = 'completed'
+                                  THEN COALESCE(completed_at, %s) ELSE completed_at END
+            WHERE id = %s
+            """,
+            (now, now, now, booking_id),
+        )
+    except Exception:                          # noqa: BLE001 — before V16 runs, or a test stub
+        logging.getLogger(__name__).warning("milestone stamp skipped for %s", booking_id, exc_info=True)
+
+
+class ResultsSettings(BaseModel):
+    live_from: str | None = Field(default=None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+    baseline: dict[str, float | None] | None = None
+
+
+@app.get("/api/admin/results", dependencies=[Depends(require_admin)])
+async def admin_results():
+    """Figures for an AI awards nomination, month by month, test bookings left out."""
+    _require_db()
+    return await results.report()
+
+
+@app.put("/api/admin/results/settings", dependencies=[Depends(require_admin)])
+async def admin_results_settings(body: ResultsSettings):
+    """Go-live date and the "before AI" numbers typed in by the owner."""
+    _require_db()
+    if body.live_from is not None:
+        await results.set_live_from(date.fromisoformat(body.live_from) if body.live_from else None)
+    if body.baseline is not None:
+        await results.set_baseline(body.baseline)
+    return await results.report()
 
 
 @app.post("/api/admin/verify", status_code=204, dependencies=[Depends(require_admin)])
