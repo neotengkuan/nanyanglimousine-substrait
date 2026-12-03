@@ -492,3 +492,26 @@ def test_feedback_is_not_asked_once_both_rated_or_when_cancelled():
     cancelled = {"status": "cancelled", "pickup_at": NOW - timedelta(hours=3),
                  "driver_rated_at": None, "passenger_rated_at": None}
     assert checks.feedback_due(cancelled, NOW) is False
+
+
+def test_ack_wording_says_who_and_case_has_contacts():
+    """3 Dec 2026: 'no driver, passenger acknowledgement' read as 'no driver' in the alert email."""
+    base = {"reference": "NL-ABC123", "pickup_at": NOW + timedelta(minutes=40),
+            "driver_acked_at": None, "passenger_acked_at": None}
+    assert checks.reason_for("missing-ack", base, NOW).startswith(
+        "neither the driver nor the passenger has acknowledged — NL-ABC123")
+    assert checks.reason_for("missing-ack", {**base, "passenger_acked_at": NOW}, NOW).startswith(
+        "the driver has not acknowledged")
+    assert checks.reason_for("missing-ack", {**base, "driver_acked_at": NOW}, NOW).startswith(
+        "the passenger has not acknowledged")
+    who = checks.contacts({"driver_name": "darren neo", "driver_phone": "+6596191711",
+                           "customer_name": "Pang Chin Tiong", "customer_phone": "81235220"})
+    assert who == "Driver darren neo +6596191711; Passenger Pang Chin Tiong 81235220"
+    assert checks.contacts({}) is None
+
+
+def test_alert_email_has_a_full_link(monkeypatch):
+    import notify
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
+    text = notify.body({"light": "RED", "origin": "check", "reason": "x", "message": "y"})
+    assert "Open the queue: https://book.nanyanglimousine.com/admin/cases" in text

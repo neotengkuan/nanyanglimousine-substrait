@@ -96,8 +96,14 @@ def body(case: dict) -> str:
         f"Contact:  {case.get('contact') or '—'}\n"
         f"Reason:   {case.get('reason')}\n\n"
         f"Message:\n{case.get('message')}\n\n"
-        f"Open the queue: /admin/cases\n"
+        f"Open the queue: {queue_link()}\n"
     )
+
+
+def queue_link() -> str:
+    """A full, tappable link to the case queue (the bare path in the email was not clickable)."""
+    base = (os.getenv("APP_BASE_URL") or "https://book.nanyanglimousine.com").strip().rstrip("/")
+    return f"{base}/admin/cases"
 
 
 # Below this many characters a "fragment of the password" is more likely to be ordinary

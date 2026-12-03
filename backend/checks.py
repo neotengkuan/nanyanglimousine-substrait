@@ -204,14 +204,29 @@ def reason_for(rule: str, booking: dict, now: datetime) -> str:
         return (
             f"passenger has not confirmed arrival — {reference} picks up in {minutes} min"
         )
-    missing = []
-    if booking.get("driver_acked_at") is None:
-        missing.append("driver")
-    if booking.get("passenger_acked_at") is None:
-        missing.append("passenger")
-    return (
-        f"no {', '.join(missing)} acknowledgement — {reference} picks up in {minutes} min"
-    )
+    driver_missing = booking.get("driver_acked_at") is None
+    passenger_missing = booking.get("passenger_acked_at") is None
+    # 3 Dec 2026: "no driver, passenger acknowledgement" read as "no driver" in the owner's
+    # alert email. Say who has not acknowledged, in words.
+    if driver_missing and passenger_missing:
+        who = "neither the driver nor the passenger has acknowledged"
+    elif driver_missing:
+        who = "the driver has not acknowledged"
+    else:
+        who = "the passenger has not acknowledged"
+    return f"{who} — {reference} picks up in {minutes} min"
+
+
+def contacts(booking: dict) -> str | None:
+    """Who to call about a booking case: the driver and the passenger, with phones."""
+    parts = []
+    if booking.get("driver_name") or booking.get("driver_phone"):
+        parts.append("Driver " + " ".join(
+            x for x in (booking.get("driver_name"), booking.get("driver_phone")) if x))
+    if booking.get("customer_name") or booking.get("customer_phone"):
+        parts.append("Passenger " + " ".join(
+            x for x in (booking.get("customer_name"), booking.get("customer_phone")) if x))
+    return "; ".join(parts)[:200] or None
 
 
 async def candidates(now: datetime) -> list[dict]:
@@ -226,6 +241,7 @@ async def candidates(now: datetime) -> list[dict]:
         SELECT b.id AS booking_id, b.reference, b.status, b.pickup_at,
                b.pickup_location, b.dropoff_location, b.vehicle_key, b.driver_name,
                b.driver_email, b.customer_email, b.driver_phone, b.customer_phone, b.driver_plate,
+               b.customer_name,
                b.reminder_ack_sent_at, b.reminder_arrival_sent_at,
                MAX(CASE WHEN a.role = 'driver'    THEN a.acknowledged_at END) AS driver_acked_at,
                MAX(CASE WHEN a.role = 'passenger' THEN a.acknowledged_at END) AS passenger_acked_at,
@@ -241,6 +257,7 @@ async def candidates(now: datetime) -> list[dict]:
         GROUP BY b.id, b.reference, b.status, b.pickup_at,
                  b.pickup_location, b.dropoff_location, b.vehicle_key, b.driver_name,
                  b.driver_email, b.customer_email, b.driver_phone, b.customer_phone, b.driver_plate,
+                 b.customer_name,
                  b.reminder_ack_sent_at, b.reminder_arrival_sent_at
         ORDER BY b.pickup_at
         """,
@@ -329,6 +346,7 @@ async def run(now: datetime | None = None, base_url: str | None = None) -> dict:
                 message=reason_for(rule, booking, moment),
                 light="RED",
                 reason=f"staff now: {reason_for(rule, booking, moment)}",
+                contact=contacts(booking),
                 booking_reference=booking.get("reference"),
                 booking_status=booking.get("status"),
                 open_key=f"check:{booking['booking_id']}:{rule}",
