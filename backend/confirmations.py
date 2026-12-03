@@ -20,6 +20,7 @@ Sent from two places: straight after Confirm or Save on the dispatch board, and 
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 
@@ -74,6 +75,19 @@ def _trip_lines(booking: dict) -> list[str]:
     return lines
 
 
+_CHARGES = re.compile(r"\s*Charges:.*?(?:Chat total S\$[\d,]+(?:\.\d+)?\.?|$)", re.S)
+
+
+def driver_notes(notes: str | None) -> str:
+    """The booking note without the customer's price breakdown.
+
+    A chat booking's note carries the charges and the chat total; the driver needs the stops,
+    children's ages and requests, not what the customer is paying.
+    """
+    text = _CHARGES.sub("", notes or "").strip()
+    return re.sub(r"\s{2,}", " ", text)
+
+
 def body(booking: dict, role: str, link: str) -> str:
     lines = _trip_lines(booking)
     if role == "passenger":
@@ -89,13 +103,14 @@ def body(booking: dict, role: str, link: str) -> str:
         extra = [f"Passenger: {booking.get('customer_name') or '—'}"]
         if _contact(booking, "passenger", "phone"):
             extra.append(f"Passenger phone: {_contact(booking, 'passenger', 'phone')}")
-        if booking.get("notes"):
-            extra.append(f"Notes: {booking['notes']}")
+        notes = driver_notes(booking.get("notes"))
+        if notes:
+            extra.append(f"Notes: {notes}")
         action = f"Please acknowledge the job here:\n{link}"
         close = ("You will get a reminder 60 and 15 minutes before pickup. If you cannot do "
-                 "this job, press \"I'm unable\" on the page above.")
+                 "this job, press \"I can't do this job\" on the page above.")
     return "\n".join([head, "", *lines, *extra, "", action, "",
-                      reminders._details_line(link).strip(), "", close, "",
+                      reminders._details_line(link, role).strip(), "", close, "",
                       "— Nanyang Limousine", ""])
 
 

@@ -93,9 +93,11 @@ def _booking_lines(booking: dict) -> str:
     return "\n".join(lines)
 
 
-def _details_line(link: str) -> str:
-    # The same token opens the details form on the acknowledgement page.
-    return f"Changed phone, email or flight? Update your details here:\n{link}#details\n\n"
+def _details_line(link: str, role: str = "passenger") -> str:
+    # The same token opens the details form on the acknowledgement page. A driver's form has a
+    # car plate, not a flight.
+    what = "phone, email or car plate" if role == "driver" else "phone, email or flight"
+    return f"Changed {what}? Update your details here:\n{link}#details\n\n"
 
 
 def ack_body(booking: dict, role: str, link: str) -> str:
@@ -107,7 +109,7 @@ def ack_body(booking: dict, role: str, link: str) -> str:
         f"{who}\n\n"
         f"{_booking_lines(booking)}\n\n"
         f"Please acknowledge it here:\n{link}\n\n"
-        f"{_details_line(link)}"
+        f"{_details_line(link, role)}"
         f"Go to the pickup point at the time above. If anything has changed, reply to "
         f"this email or WhatsApp us.\n\n"
         f"— Nanyang Limousine\n"
@@ -127,7 +129,7 @@ def arrival_body(booking: dict, link: str, role: str = "driver") -> str:
         f"{first}\n\n"
         f"{_booking_lines(booking)}\n\n"
         f"Press \"I've arrived\" here:\n{link}\n\n"
-        f"{_details_line(link)}"
+        f"{_details_line(link, role)}"
         f"{late}\n\n"
         f"— Nanyang Limousine\n"
     )

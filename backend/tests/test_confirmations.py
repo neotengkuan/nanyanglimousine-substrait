@@ -98,3 +98,17 @@ def test_failed_send_is_not_counted(monkeypatch):
     claimed, mails = set(), []
     _fake(monkeypatch, claimed, mails, fail="driver: SMTPServerDisconnected")
     assert asyncio.run(confirmations.send(booking(), "https://book", NOW)) == []
+
+
+def test_driver_sees_the_note_without_the_customer_price():
+    note = ("Chat booking LBS-20261203181634-450. Service as booked: Airport Arrival. 2nd stop: hotel boss. "
+            "Adults 2, children 3, age 1 years old, 2 years old and 3 years old. Charges: Airport Arrival "
+            "base fare S$95.00; Malaysia / cross-border surcharge S$100.00. Chat total S$1,776.00.")
+    d = confirmations.body(booking(notes=note), "driver", "https://x/ack/T")
+    assert "2nd stop: hotel boss" in d and "children 3" in d
+    assert "S$" not in d and "Charges" not in d and "Chat total" not in d
+    assert "I can't do this job" in d and "phone, email or car plate" in d
+    assert confirmations.driver_notes("Wheelchair. Charges: x S$1. Chat total S$1.00. Call on arrival") \
+        == "Wheelchair. Call on arrival"
+    p = confirmations.body(booking(notes=note), "passenger", "https://x/ack/T")
+    assert "phone, email or flight" in p
