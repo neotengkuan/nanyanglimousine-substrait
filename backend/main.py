@@ -203,6 +203,11 @@ class BookingIn(BaseModel):
     bicycle_rack: bool = False
     card_payment: bool = False
     notes: str | None = Field(default=None, max_length=1000)
+    # 4 Dec 2026: the passenger's own answers, and what they ask of the driver.
+    passenger_gender: str | None = Field(default=None, pattern="^(female|male)$")
+    passenger_smoker: bool | None = None
+    driver_gender_pref: str = Field(default="any", pattern="^(any|female|male)$")
+    non_smoking_driver: bool = False
 
     @field_validator("service_type")
     @classmethod
@@ -248,6 +253,10 @@ class Booking(BaseModel):
     admin_notes: str | None
     created_at: str
     test_booking: bool = False
+    passenger_gender: str | None = None
+    passenger_smoker: bool | None = None
+    driver_gender_pref: str = "any"
+    non_smoking_driver: bool = False
 
 
 class PublicBooking(BaseModel):
@@ -304,6 +313,11 @@ class StatusUpdate(BaseModel):
     admin_notes: str | None = Field(default=None, max_length=2000)
     # Kept out of the Results page (V16). Ticked on the dispatch board while testing.
     test_booking: bool | None = None
+    # Gender and smoking (V18), editable by staff, e.g. for a chat booking.
+    passenger_gender: str | None = Field(default=None, pattern="^(female|male|unknown)$")
+    passenger_smoker: str | None = Field(default=None, pattern="^(yes|no|unknown)$")
+    driver_gender_pref: str | None = Field(default=None, pattern="^(any|female|male)$")
+    non_smoking_driver: bool | None = None
 
 
 class CustomerMemoryRow(BaseModel):
@@ -536,6 +550,7 @@ class DriverIn(BaseModel):
     vehicle: str | None = Field(default=None, max_length=80)
     priority_rank: int | None = Field(default=None, ge=1, le=9999)
     active: bool | None = None
+    gender: str | None = Field(default=None, pattern="^(female|male|ask)$")
     food_policy: str | None = Field(default=None, pattern="^(allowed|drinks_only|none|ask)$")
     children_without_seat: str | None = Field(default=None, pattern="^(accepts|declines|ask)$")
     max_large_bags: int | None = Field(default=None, ge=0, le=20)
@@ -779,6 +794,11 @@ def _row_to_booking(row: dict) -> Booking:
         admin_notes=row["admin_notes"],
         created_at=_iso(row["created_at"]),
         test_booking=bool(row.get("test_booking") if hasattr(row, "get") else 0),
+        passenger_gender=row.get("passenger_gender") if hasattr(row, "get") else None,
+        passenger_smoker=(None if not hasattr(row, "get") or row.get("passenger_smoker") is None
+                          else bool(row.get("passenger_smoker"))),
+        driver_gender_pref=(row.get("driver_gender_pref") if hasattr(row, "get") else None) or "any",
+        non_smoking_driver=bool(row.get("non_smoking_driver") if hasattr(row, "get") else 0),
     )
 
 
@@ -928,6 +948,7 @@ async def create_booking(body: BookingIn):
                     q.currency,
                 ),
             )
+            await _store_preferences(reference, body)
             break
         except Exception as exc:
             # Only a duplicate reference is worth retrying (MySQL error 1062).
@@ -964,6 +985,7 @@ async def get_booking(reference: str):
             exclude={
                 "customer_name", "customer_email", "customer_phone",
                 "admin_notes", "driver_phone", "driver_email",
+                "passenger_gender", "passenger_smoker",
             }
         )
     )
@@ -2204,6 +2226,18 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
     if body.test_booking is not None:
         sets.append("test_booking = %s")
         args.append(int(body.test_booking))
+    if body.passenger_gender is not None:
+        sets.append("passenger_gender = %s")
+        args.append(None if body.passenger_gender == "unknown" else body.passenger_gender)
+    if body.passenger_smoker is not None:
+        sets.append("passenger_smoker = %s")
+        args.append({"yes": 1, "no": 0}.get(body.passenger_smoker))
+    if body.driver_gender_pref is not None:
+        sets.append("driver_gender_pref = %s")
+        args.append(body.driver_gender_pref)
+    if body.non_smoking_driver is not None:
+        sets.append("non_smoking_driver = %s")
+        args.append(int(body.non_smoking_driver))
     if not sets:
         raise HTTPException(status_code=422, detail="Nothing to update.")
 
@@ -2409,6 +2443,18 @@ async def offer_answer(token: str, body: OfferIn, request: Request):
         except Exception:                      # noqa: BLE001 — the driver has the job either way
             log.warning("after-accept steps failed for booking %s", booking_id, exc_info=True)
     return await _offer_view(token)
+
+
+async def _store_preferences(reference: str, body) -> None:
+    """Gender and smoking (V18), kept out of the long INSERT so it stays readable."""
+    try:
+        await db.execute(
+            """UPDATE bookings SET passenger_gender = %s, passenger_smoker = %s,
+                      driver_gender_pref = %s, non_smoking_driver = %s WHERE reference = %s""",
+            (body.passenger_gender, None if body.passenger_smoker is None else int(body.passenger_smoker),
+             body.driver_gender_pref, int(body.non_smoking_driver), reference))
+    except Exception:                          # noqa: BLE001 — before V18 runs, or a test stub
+        log.warning("booking preferences not stored for %s", reference, exc_info=True)
 
 
 async def _link_register_driver(booking_id: int) -> None:

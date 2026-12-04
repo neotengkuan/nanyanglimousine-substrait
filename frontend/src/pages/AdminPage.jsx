@@ -116,6 +116,19 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
           )}
         </div>
       )}
+      {(booking.driver_gender_pref !== "any" || booking.non_smoking_driver) && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {booking.driver_gender_pref === "female" && (
+            <span className="pill border-rose-400/40 bg-rose-400/10 text-rose-200">Lady driver</span>
+          )}
+          {booking.driver_gender_pref === "male" && (
+            <span className="pill border-sky-400/40 bg-sky-400/10 text-sky-200">Male driver</span>
+          )}
+          {booking.non_smoking_driver && (
+            <span className="pill border-emerald-400/40 bg-emerald-400/10 text-emerald-200">Non-smoking driver</span>
+          )}
+        </div>
+      )}
 
       {booking.notes && (
         <p className="mt-2 rounded-lg bg-ink-950/60 px-3 py-2 text-xs text-bone-400">
@@ -188,6 +201,39 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
         </div>
       </div>
 
+      {/* Gender and smoking (4 Dec 2026): staff fill these in for a chat booking or a phone call. */}
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-bone-500">
+        <label className="flex items-center gap-1">
+          Driver
+          <select className="field !w-auto !py-1 !text-xs" disabled={busy} value={booking.driver_gender_pref || "any"}
+            onChange={(e) => patch({ driver_gender_pref: e.target.value })}>
+            <option value="any">any gender</option>
+            <option value="female">lady driver</option>
+            <option value="male">male driver</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-1">
+          <input type="checkbox" checked={Boolean(booking.non_smoking_driver)} disabled={busy}
+            onChange={(e) => patch({ non_smoking_driver: e.target.checked })} />
+          non-smoking driver
+        </label>
+        <label className="flex items-center gap-1">
+          Passenger
+          <select className="field !w-auto !py-1 !text-xs" disabled={busy} value={booking.passenger_gender || "unknown"}
+            onChange={(e) => patch({ passenger_gender: e.target.value })}>
+            <option value="unknown">gender not said</option>
+            <option value="female">female</option>
+            <option value="male">male</option>
+          </select>
+          <select className="field !w-auto !py-1 !text-xs" disabled={busy}
+            value={booking.passenger_smoker === true ? "yes" : booking.passenger_smoker === false ? "no" : "unknown"}
+            onChange={(e) => patch({ passenger_smoker: e.target.value })}>
+            <option value="unknown">smoking not said</option>
+            <option value="no">non-smoker</option>
+            <option value="yes">smoker</option>
+          </select>
+        </label>
+      </div>
       <label className="mt-2 flex w-fit items-center gap-1.5 text-xs text-bone-500">
         <input
           type="checkbox"

@@ -20,6 +20,7 @@ export function DriverPrefsForm({ driver = {}, staff = false, busy = false, onSa
     vehicle: driver.vehicle || "",
     priority_rank: driver.priority_rank ?? 100,
     active: driver.active ?? true,
+    gender: driver.gender || "ask",
     food_policy: driver.food_policy || "ask",
     children_without_seat: driver.children_without_seat || "ask",
     max_large_bags: driver.max_large_bags ?? "",
@@ -37,6 +38,7 @@ export function DriverPrefsForm({ driver = {}, staff = false, busy = false, onSa
       email: f.email.trim() || null,
       car_plate: f.car_plate.trim() || null,
       vehicle: f.vehicle.trim() || null,
+      gender: f.gender,
       food_policy: f.food_policy,
       children_without_seat: f.children_without_seat,
       max_large_bags: f.max_large_bags === "" ? null : Number(f.max_large_bags),
@@ -82,6 +84,14 @@ export function DriverPrefsForm({ driver = {}, staff = false, busy = false, onSa
       </div>
 
       <p className="label pt-2">Your answers</p>
+      <label className={row}>
+        Gender (some passengers ask for a lady driver)
+        <select className="field mt-1 w-full" value={f.gender} onChange={set("gender")}>
+          <option value="ask">Not answered</option>
+          <option value="female">Female</option>
+          <option value="male">Male</option>
+        </select>
+      </label>
       <label className={row}>
         Food and drink in your car
         <select className="field mt-1 w-full" value={f.food_policy} onChange={set("food_policy")}>

@@ -8,6 +8,7 @@ Dataverse (see sync_out.driver_changed) so both registers agree.
 Preferences are the driver's own answers. Each can be "not answered yet" ('ask' or NULL),
 and an unanswered preference never rules a driver out; only a clear "no" does.
 
+  gender                 'female' | 'male' | 'ask'
   food_policy            'allowed' | 'drinks_only' | 'none' | 'ask'
   children_without_seat  'accepts' | 'declines' | 'ask'  — the driver's own stance on carrying
                          a child whose parents bring no seat (the booking email already carries
@@ -25,9 +26,10 @@ from datetime import datetime
 import db
 
 FOOD = ("allowed", "drinks_only", "none", "ask")
+GENDERS = ("female", "male", "ask")
 CHILDREN = ("accepts", "declines", "ask")
 FIELDS = (
-    "name", "phone", "email", "car_plate", "vehicle", "priority_rank", "active",
+    "name", "phone", "email", "car_plate", "vehicle", "priority_rank", "active", "gender",
     "food_policy", "children_without_seat", "infant_seats", "child_seats", "boosters",
     "max_large_bags", "max_small_bags", "helps_with_luggage", "smoker", "meet_and_greet",
 )
@@ -82,6 +84,10 @@ def clean(values: dict, allowed: tuple[str, ...] = FIELDS) -> dict:
             out[key] = (str(value or "").strip()[:80] or None)
         elif key == "priority_rank":
             out[key] = max(1, min(int(value), 9999))
+        elif key == "gender":
+            if value not in GENDERS:
+                raise ValueError("Gender: female, male, or not answered.")
+            out[key] = value
         elif key == "food_policy":
             if value not in FOOD:
                 raise ValueError("Food in the car: allowed, drinks only, none, or not answered.")
@@ -109,6 +115,8 @@ def needs(booking: dict) -> dict:
         "small": int(booking.get("small_luggage") or 0),
         "infant_seat": bool(booking.get("infant_seat")),
         "booster_seat": bool(booking.get("booster_seat")),
+        "gender": booking.get("driver_gender_pref") if booking.get("driver_gender_pref") in ("female", "male") else None,
+        "non_smoking": bool(booking.get("non_smoking_driver")),
     }
 
 
@@ -120,6 +128,12 @@ def fits(driver: dict, booking: dict) -> tuple[bool, str | None]:
     n = needs(booking)
     if not driver.get("active", 1):
         return False, "not active"
+    # A requested driver gender, or a non-smoking driver, is a requirement: only drivers who
+    # have answered it are offered (an unanswered driver could be either).
+    if n["gender"] and driver.get("gender") != n["gender"]:
+        return False, f"the passenger asked for a {'lady' if n['gender'] == 'female' else 'male'} driver"
+    if n["non_smoking"] and driver.get("smoker") is not False:
+        return False, "the passenger asked for a non-smoking driver"
     if n["meet_and_greet"] and driver.get("meet_and_greet") is not None and not driver["meet_and_greet"]:
         return False, "does not do Meet & Greet"
     if driver.get("max_large_bags") is not None and n["large"] > int(driver["max_large_bags"]):
@@ -193,6 +207,8 @@ async def ratings(driver_ids: list[int] | None = None) -> dict[int, dict]:
 def summary(driver: dict) -> list[str]:
     """Short labels for staff and the offer email. Pure."""
     out = []
+    if driver.get("gender") in ("female", "male"):
+        out.append(driver["gender"])
     food = {"allowed": "food OK", "drinks_only": "drinks only", "none": "no food or drink"}
     if driver.get("food_policy") in food:
         out.append(food[driver["food_policy"]])

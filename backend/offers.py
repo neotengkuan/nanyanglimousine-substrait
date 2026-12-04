@@ -73,8 +73,19 @@ def offer_lines(booking: dict) -> list[str]:
         extras.append("Meet & Greet with placard")
     if booking.get("infant_seat") or booking.get("booster_seat"):
         extras.append("young children on board")
+    if booking.get("driver_gender_pref") in ("female", "male"):
+        extras.append("lady driver requested" if booking["driver_gender_pref"] == "female" else "male driver requested")
+    if booking.get("non_smoking_driver"):
+        extras.append("non-smoking driver requested")
+    about = []
+    if booking.get("passenger_gender") in ("female", "male"):
+        about.append(booking["passenger_gender"])
+    if booking.get("passenger_smoker") is not None:
+        about.append("smoker" if booking["passenger_smoker"] else "non-smoker")
     if extras:
         lines.append("Needs:    " + ", ".join(extras))
+    if about:
+        lines.append("Passenger: " + ", ".join(about))
     return lines
 
 

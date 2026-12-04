@@ -104,3 +104,27 @@ def test_drivers_who_accept_everything_go_first():
     assert [x["id"] for x in drivers.order(pool, {})] == [9, 1, 2]
     assert [x["id"] for x in drivers.order(pool, CHILD_MG)] == [9, 2, 1]
     assert not drivers.accepts_everything({**all_yes, "max_large_bags": 4})
+
+
+def test_gender_and_non_smoking_are_requirements():
+    lady = {"driver_gender_pref": "female"}
+    assert drivers.fits(d(1, 1, gender="female"), lady)[0] is True
+    assert drivers.fits(d(1, 1, gender="male"), lady)[0] is False
+    assert drivers.fits(d(1, 1), lady)[0] is False                    # not answered: not offered
+    assert drivers.fits(d(1, 1, gender="male"), {"driver_gender_pref": "any"})[0] is True
+    smoke_free = {"non_smoking_driver": 1}
+    assert drivers.fits(d(1, 1, smoker=False), smoke_free)[0] is True
+    assert drivers.fits(d(1, 1, smoker=True), smoke_free)[0] is False
+    assert drivers.fits(d(1, 1), smoke_free)[0] is False
+    assert drivers.clean({"gender": "female"}) == {"gender": "female"}
+    assert "gender" in drivers.SELF_FIELDS
+    with pytest.raises(ValueError):
+        drivers.clean({"gender": "x"})
+
+
+def test_offer_shows_requests_and_passenger_answers():
+    b = {"reference": "NL-1", "pickup_at": datetime(2026, 12, 4, 15, 0), "driver_gender_pref": "female",
+         "non_smoking_driver": 1, "passenger_gender": "female", "passenger_smoker": 0}
+    text = "\n".join(offers.offer_lines(b))
+    assert "lady driver requested" in text and "non-smoking driver requested" in text
+    assert "Passenger: female, non-smoker" in text

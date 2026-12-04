@@ -118,7 +118,7 @@ def send_soon(body: dict) -> None:
 # Dataverse is not sent back (no loops).
 
 DRIVER_FIELDS = (
-    "name", "phone", "email", "car_plate", "vehicle", "priority_rank", "active",
+    "name", "phone", "email", "car_plate", "vehicle", "priority_rank", "active", "gender",
     "food_policy", "children_without_seat", "max_large_bags", "max_small_bags",
     "helps_with_luggage", "smoker", "meet_and_greet",
 )

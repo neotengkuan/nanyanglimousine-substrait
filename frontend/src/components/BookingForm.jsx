@@ -29,6 +29,15 @@ export default function BookingForm({ fleet, policy, onSuccess, navigate }) {
     bicycle_rack: false,
     card_payment: false,
   });
+  // 4 Dec 2026: what the passenger asks of the driver, and their own answers.
+  const [prefs, setPrefs] = useState({
+    driver_gender_pref: "any",
+    non_smoking_driver: false,
+    passenger_gender: "",
+    passenger_smoker: "",
+  });
+  const setPref = (k) => (e) =>
+    setPrefs((p) => ({ ...p, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
   const [form, setForm] = useState({
     customer_name: "",
     customer_email: "",
@@ -125,6 +134,10 @@ export default function BookingForm({ fleet, policy, onSuccess, navigate }) {
         flight_number: serviceType === "airport_arrival" ? form.flight_number.trim() || null : null,
         cross_border: crossBorder,
         ...addons,
+        driver_gender_pref: prefs.driver_gender_pref,
+        non_smoking_driver: prefs.non_smoking_driver,
+        passenger_gender: prefs.passenger_gender || null,
+        passenger_smoker: prefs.passenger_smoker === "" ? null : prefs.passenger_smoker === "yes",
         notes: form.notes.trim() || null,
       });
       onSuccess(result);
@@ -445,6 +458,42 @@ export default function BookingForm({ fleet, policy, onSuccess, navigate }) {
                 </label>
               );
             })}
+          </div>
+        </section>
+
+        {/* Driver preferences (4 Dec 2026) */}
+        <section className="card p-6">
+          <h2 className="display text-lg font-semibold text-bone-50">Driver preferences</h2>
+          <p className="mt-1 text-sm text-bone-500">Optional. We offer the trip only to drivers who match.</p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="driver_gender_pref" className="label">Driver</label>
+              <select id="driver_gender_pref" className="field" value={prefs.driver_gender_pref} onChange={setPref("driver_gender_pref")}>
+                <option value="any">No preference</option>
+                <option value="female">Lady driver</option>
+                <option value="male">Male driver</option>
+              </select>
+            </div>
+            <label className="flex items-center gap-2 pt-6 text-sm text-bone-200">
+              <input type="checkbox" className="h-4 w-4 accent-gold-500" checked={prefs.non_smoking_driver} onChange={setPref("non_smoking_driver")} />
+              Non-smoking driver
+            </label>
+            <div>
+              <label htmlFor="passenger_gender" className="label">Passenger (main traveller)</label>
+              <select id="passenger_gender" className="field" value={prefs.passenger_gender} onChange={setPref("passenger_gender")}>
+                <option value="">Prefer not to say</option>
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="passenger_smoker" className="label">Does the passenger smoke?</label>
+              <select id="passenger_smoker" className="field" value={prefs.passenger_smoker} onChange={setPref("passenger_smoker")}>
+                <option value="">Prefer not to say</option>
+                <option value="no">Non-smoker</option>
+                <option value="yes">Smoker</option>
+              </select>
+            </div>
           </div>
         </section>
 
