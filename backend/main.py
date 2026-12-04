@@ -2288,7 +2288,12 @@ def _driver_out(d: dict, base: str | None = None) -> dict:
 async def admin_drivers(request: Request):
     _require_db()
     base = _base_url(request)
-    rows = await drivers.list_all()
+    return await _staff_drivers(await drivers.list_all(), base)
+
+
+async def _staff_drivers(rows: list[dict], base: str) -> list[dict]:
+    """Drivers as the staff page shows them: with star rating and the first-batch flag. Used
+    for the list and for the answer to an add or an edit, so the card never loses its stars."""
     stars = await drivers.ratings([int(d["id"]) for d in rows])
     out = []
     for d in rows:
@@ -2308,7 +2313,7 @@ async def admin_create_driver(body: DriverIn, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     sync_out.driver_changed_soon(d)
-    return _driver_out(d, _base_url(request))
+    return (await _staff_drivers([d], _base_url(request)))[0]
 
 
 @app.patch("/api/admin/drivers/{driver_id}", dependencies=[Depends(require_admin)])
@@ -2321,7 +2326,7 @@ async def admin_update_driver(driver_id: int, body: DriverIn, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     sync_out.driver_changed_soon(d)
-    return _driver_out(d, _base_url(request))
+    return (await _staff_drivers([d], _base_url(request)))[0]
 
 
 @app.get("/api/driver/{token}")

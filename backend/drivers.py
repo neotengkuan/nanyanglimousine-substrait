@@ -150,12 +150,12 @@ def fits(driver: dict, booking: dict) -> tuple[bool, str | None]:
 
 
 def accepts_everything(driver: dict) -> bool:
-    """Has said yes to every job condition: children without a seat, Meet & Greet, help with
-    luggage, and no bag limit. These drivers make up the first batch (owner, 4 Dec 2026). Pure."""
+    """Has said yes to every job condition: children without a seat, Meet & Greet and help with
+    luggage. These drivers make up the first batch (owner, 4 Dec 2026). A bag limit does not
+    count against it: it is checked against each booking's bags anyway. Pure."""
     return (driver.get("children_without_seat") == "accepts"
             and driver.get("meet_and_greet") is True
-            and driver.get("helps_with_luggage") is True
-            and driver.get("max_large_bags") is None and driver.get("max_small_bags") is None)
+            and driver.get("helps_with_luggage") is True)
 
 
 def order(drivers: list[dict], booking: dict) -> list[dict]:

@@ -103,7 +103,8 @@ def test_drivers_who_accept_everything_go_first():
     pool = [d(1, 1), d(2, 2, children_without_seat="accepts"), all_yes]
     assert [x["id"] for x in drivers.order(pool, {})] == [9, 1, 2]
     assert [x["id"] for x in drivers.order(pool, CHILD_MG)] == [9, 2, 1]
-    assert not drivers.accepts_everything({**all_yes, "max_large_bags": 4})
+    assert drivers.accepts_everything({**all_yes, "max_large_bags": 6})     # a bag limit is fine
+    assert not drivers.accepts_everything({**all_yes, "meet_and_greet": None})
 
 
 def test_gender_and_non_smoking_are_requirements():
