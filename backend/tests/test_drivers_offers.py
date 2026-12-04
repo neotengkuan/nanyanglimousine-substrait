@@ -1,0 +1,91 @@
+"""4 Dec 2026: the driver register's answers decide who is offered a job, and in what order."""
+from __future__ import annotations
+
+import os
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("OPENROUTER_API_KEY", "test-key-not-real")
+
+import drivers  # noqa: E402
+import offers  # noqa: E402
+import sync_out  # noqa: E402
+
+CHILD_MG = {"infant_seat": 1, "meet_and_greet": 1, "large_luggage": 3, "small_luggage": 1}
+
+
+def d(i, rank, **kw):
+    return {"id": i, "priority_rank": rank, "active": True, "children_without_seat": "ask", **kw}
+
+
+def test_only_a_clear_no_rules_a_driver_out():
+    assert drivers.fits(d(1, 1), CHILD_MG) == (True, None)          # nothing answered
+    assert drivers.fits(d(1, 1, children_without_seat="declines"), CHILD_MG)[0] is False
+    assert drivers.fits(d(1, 1, meet_and_greet=False), CHILD_MG)[0] is False
+    assert drivers.fits(d(1, 1, max_large_bags=2), CHILD_MG)[0] is False
+    assert drivers.fits(d(1, 1, max_small_bags=0), CHILD_MG)[0] is False
+    assert drivers.fits(d(1, 1, active=False), CHILD_MG)[0] is False
+
+
+def test_owning_a_seat_does_not_replace_the_answer():
+    # One seat does not cover two or three children: a driver who declines is left out.
+    owner = d(1, 1, children_without_seat="declines", infant_seats=2, boosters=1)
+    assert drivers.fits(owner, CHILD_MG)[0] is False
+    # Without children, declining does not matter.
+    assert drivers.fits(owner, {"meet_and_greet": 0})[0] is True
+
+
+def test_order_puts_accepting_drivers_first_for_a_child_booking():
+    pool = [d(1, 1), d(2, 2, children_without_seat="accepts"), d(3, 3, children_without_seat="declines"),
+            d(4, 4, children_without_seat="accepts")]
+    assert [x["id"] for x in drivers.order(pool, CHILD_MG)] == [2, 4, 1]
+    assert [x["id"] for x in drivers.order(pool, {})] == [1, 2, 3, 4]
+
+
+def test_clean_normalises_and_refuses_bad_values():
+    c = drivers.clean({"phone": "9111 0001", "email": " A@X.COM ", "car_plate": "sla 1234 x",
+                       "max_large_bags": "", "smoker": False, "unknown": 1})
+    assert c == {"phone": "+6591110001", "email": "a@x.com", "car_plate": "SLA1234X",
+                 "max_large_bags": None, "smoker": False}
+    with pytest.raises(ValueError):
+        drivers.clean({"food_policy": "maybe"})
+    with pytest.raises(ValueError):
+        drivers.clean({"email": "not-an-email"})
+    # A driver cannot change their own rank, name or active flag.
+    assert drivers.clean({"priority_rank": 1, "name": "x", "active": False}, drivers.SELF_FIELDS) == {}
+
+
+def test_summary_reads_plainly():
+    s = drivers.summary(d(1, 1, food_policy="drinks_only", children_without_seat="accepts",
+                          max_large_bags=4, helps_with_luggage=True, smoker=False, meet_and_greet=True))
+    assert s == ["drinks only", "takes children without a seat", "max 4 large / ? small bags",
+                 "helps with luggage", "non-smoker", "does Meet & Greet"]
+
+
+def test_offer_text_has_no_customer_price():
+    b = {"reference": "NL-1", "pickup_at": datetime(2026, 12, 4, 15, 0), "pickup_location": "Changi T2",
+         "dropoff_location": "MBS", "passengers": 4, "quoted_total_cents": 128000, **CHILD_MG}
+    text = "\n".join(offers.offer_lines(b)) + offers.whatsapp_text(b, "https://x/offer/T")
+    assert "S$" not in text and "1280" not in text
+    assert "Meet & Greet" in text and "young children" in text and "https://x/offer/T" in text
+
+
+def test_batch_settings(monkeypatch):
+    monkeypatch.delenv("OFFER_BATCH_SIZE", raising=False)
+    monkeypatch.delenv("OFFER_GAP_MINUTES", raising=False)
+    assert offers.batch_size() == 5 and offers.gap() == timedelta(minutes=2) and offers.max_batches() == 10
+    monkeypatch.setenv("OFFER_BATCH_SIZE", "50")
+    assert offers.batch_size() == 50
+    monkeypatch.setenv("OFFER_BATCH_SIZE", "lots")
+    assert offers.batch_size() == 5
+
+
+def test_driver_copy_for_power_automate():
+    body = sync_out.driver_payload({"name": "C", "phone": "+6591110003", "smoker": False,
+                                    "children_without_seat": "accepts"})
+    assert body["mobile"] == "6591110003" and body["smoker"] is False and body["source"] == "aws"
+    assert "profile_token" not in body

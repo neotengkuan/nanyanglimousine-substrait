@@ -12,6 +12,7 @@ export function Header({ navigate, path, company }) {
     { to: "/cross-border", label: "Cross-border" },
     { to: "/admin", label: "Dispatch" },
     { to: "/admin/cases", label: "Cases" },
+    { to: "/admin/drivers", label: "Drivers" },
     { to: "/admin/results", label: "Results" },
   ];
 

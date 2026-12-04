@@ -107,3 +107,53 @@ def send_soon(body: dict) -> None:
         asyncio.get_running_loop().create_task(send(body))
     except RuntimeError:
         log.warning("no event loop: shared acknowledgement not sent for %s", body.get("booking_id"))
+
+
+# ------------------------------------------------------------------ drivers (4 Dec 2026)
+#
+# A driver created or changed here (by staff, or by the driver from their profile link) is
+# sent to POWER_AUTOMATE_DRIVER_URL: an HTTP-trigger flow that finds the DriverTable row by
+# mobile and updates it (or adds it). The reverse direction is POST /api/intake/drivers,
+# which the Microsoft Form flow calls after it updates DriverTable. A change that came from
+# Dataverse is not sent back (no loops).
+
+DRIVER_FIELDS = (
+    "name", "phone", "email", "car_plate", "vehicle", "priority_rank", "active",
+    "food_policy", "children_without_seat", "max_large_bags", "max_small_bags",
+    "helps_with_luggage", "smoker", "meet_and_greet",
+)
+
+
+def driver_payload(driver: dict, source: str = "aws") -> dict:
+    """The driver as Power Automate receives it. Pure.
+
+    `mobile` is the phone without the + (DriverTable stores 65XXXXXXXX), the key the
+    Microsoft Form flow already matches on.
+    """
+    body = {k: driver.get(k) for k in DRIVER_FIELDS}
+    body["mobile"] = (driver.get("phone") or "").lstrip("+") or None
+    body["updated_at"] = str(driver.get("updated_at") or "") or None
+    body["source"] = source
+    return body
+
+
+async def driver_changed(driver: dict, source: str = "aws") -> str:
+    """Send one driver to Power Automate. Never raises. Returns "ok", "skipped" or "error: …"."""
+    url = (os.environ.get("POWER_AUTOMATE_DRIVER_URL") or "").strip()
+    if not url or source == "dataverse":
+        return "skipped"
+    try:
+        status = await run_in_threadpool(_post, url, {}, driver_payload(driver, source))
+        result = "ok" if 200 <= status < 300 else f"error: HTTP {status}"
+    except Exception as exc:   # noqa: BLE001
+        result = f"error: {type(exc).__name__}"
+    if result != "ok":
+        log.warning("driver copy to Power Automate failed for %s: %s", driver.get("phone"), result)
+    return result
+
+
+def driver_changed_soon(driver: dict, source: str = "aws") -> None:
+    try:
+        asyncio.get_running_loop().create_task(driver_changed(driver, source))
+    except RuntimeError:
+        log.warning("no event loop: driver %s not copied to Power Automate", driver.get("phone"))

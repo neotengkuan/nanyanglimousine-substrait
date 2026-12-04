@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api.js";
 import { formatTime, formatDate, money, hoursLabel, statusMeta } from "../lib/format.js";
 import { serviceLabel } from "../lib/labels.js";
@@ -202,10 +202,90 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
           <CarIcon className="h-3.5 w-3.5" /> Chauffeur: <span className="text-bone-300">{booking.driver_name}</span>
         </p>
       )}
+      {!booking.driver_name && ["pending", "confirmed"].includes(booking.status) && (
+        <DriverOffers booking={booking} passcode={passcode} onAuthError={onAuthError} />
+      )}
       <AckLinks booking={booking} passcode={passcode} onAuthError={onAuthError} />
       {err && <p className="mt-2 text-xs text-rose-300">{err}</p>}
       {busy && <Spinner className="mt-2 h-3 w-3 text-gold-400" />}
     </li>
+  );
+}
+
+// Batch job offers (4 Dec 2026): 5 drivers by priority rank, the next 5 two minutes later,
+// up to 10 batches, until one accepts. Only drivers whose own answers fit the booking.
+const OFFER_RESPONSE = { pending: "waiting", accepted: "ACCEPTED", declined: "declined", withdrawn: "closed" };
+
+function DriverOffers({ booking, passcode, onAuthError }) {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // A ref, not a dependency: the parent passes a new function each render, which would
+  // re-run the load effect in a loop (the same fix as the Cases page's WhatsApp panel).
+  const authRef = useRef(onAuthError);
+  authRef.current = onAuthError;
+
+  const load = useCallback(async () => {
+    try {
+      setSt(await api.adminOffers(passcode, booking.id));
+    } catch (e) {
+      if (e.status === 401) authRef.current();
+    }
+  }, [passcode, booking.id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    if (!st?.active) return undefined;
+    const id = setInterval(load, 20000);
+    return () => clearInterval(id);
+  }, [st?.active, load]);
+
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    try {
+      setSt(await fn());
+    } catch (e) {
+      if (e.status === 401) onAuthError();
+      else setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-lg bg-ink-950/60 p-3 text-xs text-bone-300">
+      <div className="flex flex-wrap items-center gap-3">
+        {st?.active ? (
+          <>
+            <span>
+              Offering to drivers: batch {st.batches}, {st.offers.length} driver{st.offers.length === 1 ? "" : "s"} so far
+            </span>
+            <button type="button" disabled={busy} className="underline" onClick={() => run(() => api.adminStopOffers(passcode, booking.id))}>
+              Stop offers
+            </button>
+          </>
+        ) : (
+          <button type="button" disabled={busy} className="btn-ghost !px-3 !py-1.5 !text-xs" onClick={() => run(() => api.adminStartOffers(passcode, booking.id))}>
+            {st?.offers?.length ? "Offer to drivers again" : "Offer to drivers"}
+          </button>
+        )}
+      </div>
+      {error && <p className="mt-2 text-rose-300">{error}</p>}
+      {st?.offers?.length > 0 && (
+        <ul className="mt-2 space-y-0.5">
+          {st.offers.map((o, i) => (
+            <li key={i}>
+              Batch {o.batch} · {o.driver} · {OFFER_RESPONSE[o.response] || o.response}
+              {o.email === "failed" ? " · email failed" : o.email === "no_email" ? " · no email (WhatsApp only)" : ""}
+            </li>
+          ))}
+        </ul>
+      )}
+      {st?.active && <p className="mt-2 text-bone-500">The WhatsApp links for each offer are on the Cases page.</p>}
+    </div>
   );
 }
 

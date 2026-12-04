@@ -303,7 +303,7 @@ function CaseRow({ item, passcode, onChanged, onAuthError }) {
 // The scheduler's reminders (T-60 acknowledgement, T-15 arrival) also go on WhatsApp.
 // Click mode: each item opens WhatsApp with the message typed in; staff press Send and the
 // item is ticked off. Refreshes every minute so new reminders appear without a reload.
-const WA_KIND = { confirm: "booking confirmation", ack: "acknowledgement", arrival: "arrival", feedback: "feedback (after the trip)" };
+const WA_KIND = { offer: "job offer", confirm: "booking confirmation", ack: "acknowledgement", arrival: "arrival", feedback: "feedback (after the trip)" };
 
 function WhatsAppDuePanel({ passcode, onAuthError }) {
   const [data, setData] = useState(null);
@@ -331,7 +331,7 @@ function WhatsAppDuePanel({ passcode, onAuthError }) {
 
   const markSent = async (item) => {
     try {
-      const r = await api.adminWhatsAppSent(passcode, item.booking_id, item.kind, item.role);
+      const r = await api.adminWhatsAppSent(passcode, item.booking_id, item.kind, item.role, item.offer_id);
       setData((d) => ({
         ...d,
         items: d.items.map((x) => (x === item ? { ...x, sent_at: r.sent_at || "now" } : x)),
@@ -357,11 +357,11 @@ function WhatsAppDuePanel({ passcode, onAuthError }) {
       <ul className="mt-3 space-y-2">
         {items.map((item) => (
           <li
-            key={`${item.booking_id}-${item.kind}-${item.role}`}
+            key={`${item.booking_id}-${item.kind}-${item.role}-${item.offer_id ?? ""}`}
             className="flex flex-wrap items-center justify-between gap-2 text-sm"
           >
             <span className="text-bone-200">
-              {item.reference} · {item.pickup_at.slice(11, 16)} · {item.role} {WA_KIND[item.kind]}
+              {item.reference} · {item.pickup_at.slice(11, 16)} · {item.driver_name || item.role} {WA_KIND[item.kind]}
             </span>
             {item.sent_at ? (
               <span className="text-xs text-emerald-300">Sent ✓</span>

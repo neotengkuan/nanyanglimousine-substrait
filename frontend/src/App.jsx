@@ -7,6 +7,9 @@ import TrackPage from "./pages/TrackPage.jsx";
 import AdminPage from "./pages/AdminPage.jsx";
 import CasesPage from "./pages/CasesPage.jsx";
 import ResultsPage from "./pages/ResultsPage.jsx";
+import DriversPage from "./pages/DriversPage.jsx";
+import DriverProfilePage from "./pages/DriverProfilePage.jsx";
+import OfferPage from "./pages/OfferPage.jsx";
 import AckPage from "./pages/AckPage.jsx";
 import CrossBorderPage from "./pages/CrossBorderPage.jsx";
 import ChatPage from "./pages/ChatPage.jsx";
@@ -58,6 +61,10 @@ export default function App() {
   // though its route has a token in the path.
   if (path === "/ack" || path.startsWith("/ack/")) {
     page = <AckPage />;
+  } else if (path.startsWith("/offer/")) {
+    page = <OfferPage />;
+  } else if (path.startsWith("/driver/")) {
+    page = <DriverProfilePage />;
   } else if (bootError) {
     page = (
       <div className="mx-auto max-w-md px-5 py-24 text-center">
@@ -76,6 +83,8 @@ export default function App() {
     page = <CasesPage />;
   } else if (path === "/admin/results") {
     page = <ResultsPage />;
+  } else if (path === "/admin/drivers") {
+    page = <DriversPage />;
   } else if (path === "/chat") {
     page = <ChatPage navigate={navigate} company={company} />;
   } else if (!fleet || !company || !policy) {

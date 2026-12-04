@@ -33,6 +33,8 @@ import asyncio
 
 import acks
 import confirmations
+import drivers
+import offers
 import results
 import cases
 import cases_ack
@@ -503,11 +505,13 @@ class WhatsAppDue(BaseModel):
     booking_id: int
     reference: str
     pickup_at: str
-    kind: str                  # "ack" (T-60) | "arrival" (T-15) | "feedback" (after the trip) | "confirm"
+    kind: str                  # "ack" (T-60) | "arrival" (T-15) | "feedback" (after the trip) | "confirm" | "offer"
     role: str                  # "driver" | "passenger"
     link: str | None
     problem: str | None
     sent_at: str | None        # when staff opened it, if they have
+    offer_id: int | None = None   # for a job offer: which driver's offer
+    driver_name: str | None = None
 
 
 class WhatsAppDueList(BaseModel):
@@ -517,8 +521,32 @@ class WhatsAppDueList(BaseModel):
 
 class WhatsAppSentIn(BaseModel):
     booking_id: int
-    kind: str = Field(pattern="^(ack|arrival|feedback|confirm)$")
+    kind: str = Field(pattern="^(ack|arrival|feedback|confirm|offer)$")
     role: str = Field(pattern="^(driver|passenger)$")
+    offer_id: int | None = None
+
+
+class DriverIn(BaseModel):
+    """A driver's details and own answers (4 Dec 2026). Every field optional on update."""
+
+    name: str | None = Field(default=None, max_length=120)
+    phone: str | None = Field(default=None, max_length=40)
+    email: str | None = Field(default=None, max_length=254)
+    car_plate: str | None = Field(default=None, max_length=20)
+    vehicle: str | None = Field(default=None, max_length=80)
+    priority_rank: int | None = Field(default=None, ge=1, le=9999)
+    active: bool | None = None
+    food_policy: str | None = Field(default=None, pattern="^(allowed|drinks_only|none|ask)$")
+    children_without_seat: str | None = Field(default=None, pattern="^(accepts|declines|ask)$")
+    max_large_bags: int | None = Field(default=None, ge=0, le=20)
+    max_small_bags: int | None = Field(default=None, ge=0, le=20)
+    helps_with_luggage: bool | None = None
+    smoker: bool | None = None
+    meet_and_greet: bool | None = None
+
+
+class OfferIn(BaseModel):
+    action: str = Field(pattern="^(accept|decline)$")
 
 
 class Me(BaseModel):
@@ -1970,6 +1998,15 @@ async def admin_whatsapp_due(request: Request):
                 pickup_at=str(booking["pickup_at"]).replace(" ", "T")[:16],
                 kind=confirmations.KIND, role=role, link=link, problem=problem, sent_at=None,
             ))
+    # Job offers to drivers (4 Dec 2026), until staff tick them off or the job is taken.
+    for o in await offers.whatsapp_due():
+        link = whatsapp.link_for(o["driver_phone"], offers.whatsapp_text(o, f"{base}/offer/{o['token']}"))
+        items.append(WhatsAppDue(
+            booking_id=int(o["booking_id"]), reference=o.get("reference") or "",
+            pickup_at=str(o["pickup_at"]).replace(" ", "T")[:16], kind="offer", role="driver",
+            link=link, problem=None if link else f"{o['driver_name']} has no usable phone",
+            sent_at=None, offer_id=int(o["id"]), driver_name=o["driver_name"],
+        ))
     return WhatsAppDueList(mode=whatsapp.mode(), items=items)
 
 
@@ -1981,9 +2018,14 @@ async def admin_whatsapp_due(request: Request):
 async def admin_whatsapp_sent(body: WhatsAppSentIn):
     """Recorded once per booking, reminder and person, in the same table as the emails."""
     _require_db()
+    now = chat.service_now()
+    if body.kind == "offer":
+        if body.offer_id is None:
+            raise HTTPException(status_code=422, detail="Which offer? offer_id is missing.")
+        await offers.mark_whatsapp(body.offer_id, now)
+        return {"sent_at": now.strftime("%Y-%m-%dT%H:%M:%S")}
     kind = (confirmations.whatsapp_kind(body.role) if body.kind == confirmations.KIND
             else whatsapp.log_kind(body.kind, body.role))
-    now = chat.service_now()
     if await reminder_log.claim(body.booking_id, kind, now):
         await reminder_log.record(body.booking_id, kind, reminder_log.STATE_SENT, "WhatsApp, sent by staff")
     sent = await reminder_log.get(body.booking_id, kind)
@@ -2192,6 +2234,170 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
     await confirmations.send({**dict(row), "booking_id": booking_id},
                              _base_url(request), chat.service_now())
     return _row_to_booking(row)
+
+
+# ------------------------------------------------------------------ drivers and offers (4 Dec 2026)
+
+def _driver_out(d: dict, base: str | None = None) -> dict:
+    out = {k: d.get(k) for k in ("id", *drivers.FIELDS, "external_ref")}
+    out["updated_at"] = str(d.get("updated_at") or "") or None
+    out["updated_by"] = d.get("updated_by")
+    out["summary"] = drivers.summary(d)
+    if base:
+        out["profile_link"] = f"{base}/driver/{d['profile_token']}"
+    return out
+
+
+@app.get("/api/admin/drivers", dependencies=[Depends(require_admin)])
+async def admin_drivers(request: Request):
+    _require_db()
+    base = _base_url(request)
+    return [_driver_out(d, base) for d in await drivers.list_all()]
+
+
+@app.post("/api/admin/drivers", status_code=201, dependencies=[Depends(require_admin)])
+async def admin_create_driver(body: DriverIn, request: Request):
+    _require_db()
+    try:
+        d = await drivers.create(body.model_dump(exclude_none=True), chat.service_now(), "staff")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    sync_out.driver_changed_soon(d)
+    return _driver_out(d, _base_url(request))
+
+
+@app.patch("/api/admin/drivers/{driver_id}", dependencies=[Depends(require_admin)])
+async def admin_update_driver(driver_id: int, body: DriverIn, request: Request):
+    _require_db()
+    if await drivers.get(driver_id) is None:
+        raise HTTPException(status_code=404, detail="No such driver.")
+    try:
+        d = await drivers.update(driver_id, body.model_dump(exclude_unset=True), chat.service_now(), "staff")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    sync_out.driver_changed_soon(d)
+    return _driver_out(d, _base_url(request))
+
+
+@app.get("/api/driver/{token}")
+async def driver_profile(token: str):
+    """A driver's own profile page, by their private link."""
+    _require_db()
+    d = await drivers.by_token(token)
+    if d is None:
+        raise HTTPException(status_code=404, detail="This link is not valid.")
+    out = _driver_out(d)
+    out.pop("priority_rank", None)
+    out.pop("external_ref", None)
+    return out
+
+
+@app.put("/api/driver/{token}")
+async def driver_profile_update(token: str, body: DriverIn):
+    _require_db()
+    d = await drivers.by_token(token)
+    if d is None:
+        raise HTTPException(status_code=404, detail="This link is not valid.")
+    try:
+        d = await drivers.update(int(d["id"]), body.model_dump(exclude_unset=True), chat.service_now(),
+                                 "driver", allowed=drivers.SELF_FIELDS)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    sync_out.driver_changed_soon(d)
+    out = _driver_out(d)
+    out.pop("priority_rank", None)
+    out.pop("external_ref", None)
+    return out
+
+
+@app.post("/api/intake/drivers")
+async def intake_driver(body: DriverIn, x_intake_token: str | None = Header(default=None)):
+    """A driver change from Dataverse (Microsoft Form or Power App), matched by phone."""
+    _require_db()
+    expected = os.getenv("INTAKE_TOKEN", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="The intake is not configured. Set INTAKE_TOKEN.")
+    if not x_intake_token or not hmac.compare_digest(x_intake_token, expected):
+        raise HTTPException(status_code=401, detail="Bad or missing intake token.")
+    if not body.phone:
+        raise HTTPException(status_code=422, detail="A driver from Dataverse needs a phone.")
+    values = body.model_dump(exclude_unset=True)
+    try:
+        d = await drivers.upsert_from_dataverse(values, chat.service_now())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"id": d["id"], "name": d["name"]}
+
+
+@app.post("/api/admin/bookings/{booking_id}/offers", dependencies=[Depends(require_admin)])
+async def admin_start_offers(booking_id: int, request: Request):
+    """Offer the booking to drivers in batches until one accepts."""
+    _require_db()
+    try:
+        return await offers.start(booking_id, chat.service_now(), _base_url(request))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.delete("/api/admin/bookings/{booking_id}/offers", dependencies=[Depends(require_admin)])
+async def admin_stop_offers(booking_id: int):
+    _require_db()
+    await offers.stop(booking_id, chat.service_now())
+    return await offers.status(booking_id)
+
+
+@app.get("/api/admin/bookings/{booking_id}/offers", dependencies=[Depends(require_admin)])
+async def admin_offer_status(booking_id: int):
+    _require_db()
+    return await offers.status(booking_id)
+
+
+async def _offer_view(token: str) -> dict:
+    o = await offers.by_token(token)
+    if o is None:
+        raise HTTPException(status_code=404, detail="This offer link is not valid.")
+    b = await db.fetch_one("SELECT * FROM bookings WHERE id = %s", (o["booking_id"],))
+    b = dict(b) if b else {}
+    taken = o["response"] == "withdrawn" or (
+        o["response"] == "pending" and (b.get("driver_name") or "").strip())
+    return {
+        "reference": b.get("reference"),
+        "pickup_at": str(b.get("pickup_at") or "").replace(" ", "T")[:16],
+        "lines": offers.offer_lines(b) if b else [],
+        "driver_name": o["driver_name"],
+        "response": "taken" if taken else o["response"],
+        "profile_token": o["profile_token"],
+    }
+
+
+@app.get("/api/offer/{token}")
+async def offer_view(token: str):
+    _require_db()
+    return await _offer_view(token)
+
+
+@app.post("/api/offer/{token}")
+async def offer_answer(token: str, body: OfferIn, request: Request):
+    """Accept or decline a job offer. The first acceptance wins; then the usual workflow."""
+    _require_db()
+    now = chat.service_now()
+    if body.action == "decline":
+        await offers.decline(token, now)
+        return await _offer_view(token)
+    outcome, booking_id = await offers.accept(token, now)
+    if outcome == "unknown":
+        raise HTTPException(status_code=404, detail="This offer link is not valid.")
+    if outcome == "accepted" and booking_id is not None:
+        # Same steps as staff saving a driver on the dispatch board.
+        try:
+            await acks.reassign_driver(booking_id, None)
+            await confirmations.release_driver(booking_id)
+            await _stamp_milestones(booking_id)
+            row = await db.fetch_one("SELECT * FROM bookings WHERE id = %s", (booking_id,))
+            await confirmations.send({**dict(row), "booking_id": booking_id}, _base_url(request), now)
+        except Exception:                      # noqa: BLE001 — the driver has the job either way
+            log.warning("after-accept steps failed for booking %s", booking_id, exc_info=True)
+    return await _offer_view(token)
 
 
 async def _stamp_milestones(booking_id: int) -> None:

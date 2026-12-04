@@ -38,6 +38,7 @@ import db
 import notify
 import reminder_log
 import confirmations
+import offers
 import reminders
 
 # When each request goes out.
@@ -337,6 +338,11 @@ async def run(now: datetime | None = None, base_url: str | None = None) -> dict:
         reminded += await confirmations.run(moment, base_url)
     except Exception:                          # noqa: BLE001 — never stop the escalations below
         log.warning("booking confirmation pass failed", exc_info=True)
+    # Job offers (4 Dec 2026): the next batch where the gap has passed and nobody accepted.
+    try:
+        await offers.run(moment, base_url)
+    except Exception:                          # noqa: BLE001
+        log.warning("driver offer pass failed", exc_info=True)
 
     created = 0
     for booking in rows:

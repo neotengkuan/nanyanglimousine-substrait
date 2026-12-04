@@ -91,8 +91,21 @@ export const api = {
   adminCaseWhatsApp: (passcode, caseId, role = "driver") =>
     request(`/admin/cases/${caseId}/whatsapp?role=${encodeURIComponent(role)}`, { passcode }),
   adminWhatsAppDue: (passcode) => request("/admin/whatsapp/due", { passcode }),
-  adminWhatsAppSent: (passcode, bookingId, kind, role) =>
-    request("/admin/whatsapp/sent", { method: "POST", body: { booking_id: bookingId, kind, role }, passcode }),
+  adminWhatsAppSent: (passcode, bookingId, kind, role, offerId) =>
+    request("/admin/whatsapp/sent", {
+      method: "POST",
+      body: { booking_id: bookingId, kind, role, offer_id: offerId ?? null },
+      passcode,
+    }),
+  adminDrivers: (passcode) => request("/admin/drivers", { passcode }),
+  adminCreateDriver: (passcode, payload) => request("/admin/drivers", { method: "POST", body: payload, passcode }),
+  adminUpdateDriver: (passcode, id, payload) =>
+    request(`/admin/drivers/${id}`, { method: "PATCH", body: payload, passcode }),
+  adminOffers: (passcode, bookingId) => request(`/admin/bookings/${bookingId}/offers`, { passcode }),
+  adminStartOffers: (passcode, bookingId) =>
+    request(`/admin/bookings/${bookingId}/offers`, { method: "POST", passcode }),
+  adminStopOffers: (passcode, bookingId) =>
+    request(`/admin/bookings/${bookingId}/offers`, { method: "DELETE", passcode }),
   adminResults: (passcode) => request("/admin/results", { passcode }),
   adminResultsSettings: (passcode, payload) =>
     request("/admin/results/settings", { method: "PUT", body: payload, passcode }),
@@ -106,4 +119,12 @@ export const api = {
   ackDetails: (token) => request(`/ack/${encodeURIComponent(token)}/details`),
   ackSaveDetails: (token, payload) =>
     request(`/ack/${encodeURIComponent(token)}/details`, { method: "POST", body: payload }),
+
+  // Job offer and driver profile pages — the token is the credential (4 Dec 2026).
+  offerGet: (token) => request(`/offer/${encodeURIComponent(token)}`),
+  offerAnswer: (token, action) =>
+    request(`/offer/${encodeURIComponent(token)}`, { method: "POST", body: { action } }),
+  driverGet: (token) => request(`/driver/${encodeURIComponent(token)}`),
+  driverSave: (token, payload) =>
+    request(`/driver/${encodeURIComponent(token)}`, { method: "PUT", body: payload }),
 };
