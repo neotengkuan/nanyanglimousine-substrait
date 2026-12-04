@@ -2218,6 +2218,8 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
     args.append(booking_id)
     await db.execute(f"UPDATE bookings SET {', '.join(sets)} WHERE id = %s", tuple(args))
     await _stamp_milestones(booking_id)
+    if body.driver_phone is not None or body.driver_name is not None:
+        await _link_register_driver(booking_id)
 
     # A different driver means a different person holding the link. Reassigning the token
     # is what stops the old driver acknowledging — or worse, marking themselves arrived —
@@ -2252,7 +2254,16 @@ def _driver_out(d: dict, base: str | None = None) -> dict:
 async def admin_drivers(request: Request):
     _require_db()
     base = _base_url(request)
-    return [_driver_out(d, base) for d in await drivers.list_all()]
+    rows = await drivers.list_all()
+    stars = await drivers.ratings([int(d["id"]) for d in rows])
+    out = []
+    for d in rows:
+        item = _driver_out(d, base)
+        item["stars"] = stars[int(d["id"])]["stars"]
+        item["ratings"] = stars[int(d["id"])]["count"]
+        item["accepts_everything"] = drivers.accepts_everything(d)
+        out.append(item)
+    return out
 
 
 @app.post("/api/admin/drivers", status_code=201, dependencies=[Depends(require_admin)])
@@ -2398,6 +2409,18 @@ async def offer_answer(token: str, body: OfferIn, request: Request):
         except Exception:                      # noqa: BLE001 — the driver has the job either way
             log.warning("after-accept steps failed for booking %s", booking_id, exc_info=True)
     return await _offer_view(token)
+
+
+async def _link_register_driver(booking_id: int) -> None:
+    """A driver typed on the dispatch board is matched to the register by mobile, so the
+    passenger's star rating counts towards that driver (4 Dec 2026)."""
+    try:
+        row = await db.fetch_one("SELECT driver_phone, driver_name FROM bookings WHERE id = %s", (booking_id,))
+        d = await drivers.by_phone(row.get("driver_phone")) if row else None
+        await db.execute("UPDATE bookings SET driver_id = %s WHERE id = %s",
+                         (int(d["id"]) if d else None, booking_id))
+    except Exception:                          # noqa: BLE001 — before V17 runs, or a test stub
+        log.warning("register link skipped for %s", booking_id, exc_info=True)
 
 
 async def _stamp_milestones(booking_id: int) -> None:

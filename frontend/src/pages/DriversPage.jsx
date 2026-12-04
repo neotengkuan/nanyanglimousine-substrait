@@ -43,6 +43,17 @@ function DriverCard({ d, passcode, onSaved, onAuthError }) {
         <p className="text-bone-50">
           <span className="text-xs text-bone-500">#{d.priority_rank}</span> <strong>{d.name}</strong>
           {!d.active && <span className="ml-2 text-xs text-bone-500">(inactive)</span>}
+          {d.stars !== undefined && (
+            <span className="ml-3 text-sm text-gold-300" title="Last 100 passenger ratings; every driver starts with 100 five-star ratings">
+              ★ {d.stars.toFixed(2)}
+              <span className="ml-1 text-xs text-bone-500">
+                ({d.ratings} rating{d.ratings === 1 ? "" : "s"})
+              </span>
+            </span>
+          )}
+          {d.accepts_everything && (
+            <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">first batch</span>
+          )}
         </p>
         <p className="text-xs text-bone-500">
           {d.phone || "no phone"} · {d.email || "no email"} {d.car_plate ? `· ${d.car_plate}` : ""}

@@ -135,15 +135,59 @@ def fits(driver: dict, booking: dict) -> tuple[bool, str | None]:
     return True, None
 
 
+def accepts_everything(driver: dict) -> bool:
+    """Has said yes to every job condition: children without a seat, Meet & Greet, help with
+    luggage, and no bag limit. These drivers make up the first batch (owner, 4 Dec 2026). Pure."""
+    return (driver.get("children_without_seat") == "accepts"
+            and driver.get("meet_and_greet") is True
+            and driver.get("helps_with_luggage") is True
+            and driver.get("max_large_bags") is None and driver.get("max_small_bags") is None)
+
+
 def order(drivers: list[dict], booking: dict) -> list[dict]:
-    """Eligible drivers in offer order: priority rank, then id. For a booking with children,
-    drivers who have said they accept come before those who have not answered. Pure."""
+    """Eligible drivers in offer order. Pure.
+
+    1. drivers who accept everything, 2. for a booking with children, drivers who accept
+    children without a seat before those who have not answered, 3. priority rank, then id.
+    """
     n = needs(booking)
     child = n["infant_seat"] or n["booster_seat"]
     eligible = [d for d in drivers if fits(d, booking)[0]]
     return sorted(eligible, key=lambda d: (
+        0 if accepts_everything(d) else 1,
         0 if (not child or d.get("children_without_seat") == "accepts") else 1,
         int(d.get("priority_rank") or 100), int(d["id"])))
+
+
+# ------------------------------------------------------------------ star rating
+
+RATING_WINDOW = 100
+
+
+def star_rating(recent: list[int]) -> float:
+    """The driver's rating over their last RATING_WINDOW passenger ratings, newest first.
+
+    Every driver starts with 100 five-star ratings, and each real rating pushes the oldest
+    out: one 4-star among 99 fives is 499 / 100 = 4.99 (owner, 4 Dec 2026). Pure.
+    """
+    real = [int(r) for r in recent[:RATING_WINDOW] if r]
+    padded = real + [5] * (RATING_WINDOW - len(real))
+    return round(sum(padded) / RATING_WINDOW, 2)
+
+
+async def ratings(driver_ids: list[int] | None = None) -> dict[int, dict]:
+    """{driver_id: {"stars": 4.99, "count": n}} from the passengers' trip ratings."""
+    rows = await db.fetch_all(
+        """SELECT b.driver_id, a.rating FROM booking_acknowledgements a
+           JOIN bookings b ON b.id = a.booking_id
+           WHERE a.role = 'passenger' AND a.rating IS NOT NULL AND b.driver_id IS NOT NULL
+             AND b.test_booking = 0
+           ORDER BY a.rated_at DESC""")
+    by: dict[int, list[int]] = {}
+    for r in rows:
+        by.setdefault(int(r["driver_id"]), []).append(int(r["rating"]))
+    ids = driver_ids if driver_ids is not None else list(by)
+    return {i: {"stars": star_rating(by.get(i, [])), "count": len(by.get(i, []))} for i in ids}
 
 
 def summary(driver: dict) -> list[str]:

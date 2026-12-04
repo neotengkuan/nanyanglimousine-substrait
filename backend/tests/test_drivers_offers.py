@@ -89,3 +89,18 @@ def test_driver_copy_for_power_automate():
                                     "children_without_seat": "accepts"})
     assert body["mobile"] == "6591110003" and body["smoker"] is False and body["source"] == "aws"
     assert "profile_token" not in body
+
+
+def test_star_rating_starts_at_100_fives():
+    assert drivers.star_rating([]) == 5.0
+    assert drivers.star_rating([4]) == 4.99                 # 495 + 4 = 499 / 100
+    assert drivers.star_rating([1, 3]) == 4.94              # 490 + 1 + 3 = 494 / 100
+    assert drivers.star_rating([4] * 150) == 4.0            # only the last 100 count
+
+
+def test_drivers_who_accept_everything_go_first():
+    all_yes = d(9, 50, children_without_seat="accepts", meet_and_greet=True, helps_with_luggage=True)
+    pool = [d(1, 1), d(2, 2, children_without_seat="accepts"), all_yes]
+    assert [x["id"] for x in drivers.order(pool, {})] == [9, 1, 2]
+    assert [x["id"] for x in drivers.order(pool, CHILD_MG)] == [9, 2, 1]
+    assert not drivers.accepts_everything({**all_yes, "max_large_bags": 4})
