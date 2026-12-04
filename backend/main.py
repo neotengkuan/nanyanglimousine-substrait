@@ -253,6 +253,7 @@ class Booking(BaseModel):
     admin_notes: str | None
     created_at: str
     test_booking: bool = False
+    source: str | None = None          # where it came from, e.g. "Nanyang AI Chat · Classic site"
     passenger_gender: str | None = None
     passenger_smoker: bool | None = None
     driver_gender_pref: str = "any"
@@ -794,6 +795,7 @@ def _row_to_booking(row: dict) -> Booking:
         admin_notes=row["admin_notes"],
         created_at=_iso(row["created_at"]),
         test_booking=bool(row.get("test_booking") if hasattr(row, "get") else 0),
+        source=row.get("source") if hasattr(row, "get") else None,
         passenger_gender=row.get("passenger_gender") if hasattr(row, "get") else None,
         passenger_smoker=(None if not hasattr(row, "get") or row.get("passenger_smoker") is None
                           else bool(row.get("passenger_smoker"))),

@@ -89,6 +89,20 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
         </span>
       </div>
 
+      {booking.source && /site/i.test(booking.source) && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <span
+            className={
+              /classic/i.test(booking.source)
+                ? "pill border-violet-400/40 bg-violet-400/10 text-violet-200"
+                : "pill border-teal-400/40 bg-teal-400/10 text-teal-200"
+            }
+            title={booking.source}
+          >
+            {/classic/i.test(booking.source) ? "Classic site" : "AWS site"}
+          </span>
+        </div>
+      )}
       {(booking.cross_border ||
         booking.meet_and_greet ||
         booking.infant_seat ||
