@@ -98,7 +98,7 @@ export default function TrackPage({ initialRef, company, policy }) {
       <p className="eyebrow">Track</p>
       <h1 className="display mt-2 text-3xl font-semibold text-bone-50">Find your booking</h1>
       <p className="mt-2 text-sm text-bone-500">
-        Enter the reference from your confirmation email — it looks like <span className="text-bone-300">NL-7K2QMX</span>.
+        Enter the reference from your confirmation email — it looks like <span className="text-bone-300">NL-7K2QMX</span>, or the chat booking ID such as <span className="text-bone-300">LBS-20261205210622-964</span>.
       </p>
 
       <form
@@ -114,7 +114,7 @@ export default function TrackPage({ initialRef, company, policy }) {
             aria-label="Booking reference"
             className="field !pl-10 uppercase tracking-widest"
             placeholder="NL-XXXXXX"
-            maxLength={12}
+            maxLength={40}
             value={ref}
             onChange={(e) => setRef(e.target.value)}
           />

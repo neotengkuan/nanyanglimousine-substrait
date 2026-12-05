@@ -1,9 +1,8 @@
-"""Results: what the AI booking system has changed, in numbers a nomination can quote.
+"""Results: what the AI booking system has changed, measured from the booking app's own records.
 
-Built 3 Dec 2026 for an SME AI Impact Awards nomination (IMDA and SBF). The judges ask for
-measurable results, at least six months of real use, and how the team adopted it. This
-module turns the booking app's own records into those numbers, month by month, so the
-evidence collects itself from the first real booking.
+Built 3 Dec 2026 so the business can see, month by month, how bookings are handled since the
+AI went live: response times, after-hours bookings, acknowledgements, exceptions. The figures
+collect themselves from the first real booking.
 
 Test bookings (`test_booking = 1`) and anything before the go-live date are left out.
 Every figure is computed here from rows, never typed in. The one thing typed in is the

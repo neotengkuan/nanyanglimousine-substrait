@@ -977,6 +977,9 @@ async def create_booking(body: BookingIn):
 async def get_booking(reference: str):
     _require_db()
     row = await db.fetch_one("SELECT * FROM bookings WHERE reference = %s", (reference.strip().upper(),))
+    if row is None and reference.strip().upper().startswith("LBS-"):
+        # A chat booking is also found by the website's own booking ID (LBS-…), kept as external_ref.
+        row = await db.fetch_one("SELECT * FROM bookings WHERE external_ref = %s", (reference.strip().upper(),))
     if row is None:
         raise HTTPException(status_code=404, detail="No booking with that reference.")
     booking = _row_to_booking(row)
@@ -2505,7 +2508,7 @@ class ResultsSettings(BaseModel):
 
 @app.get("/api/admin/results", dependencies=[Depends(require_admin)])
 async def admin_results():
-    """Figures for an AI awards nomination, month by month, test bookings left out."""
+    """Business results, month by month, test bookings left out."""
     _require_db()
     return await results.report()
 

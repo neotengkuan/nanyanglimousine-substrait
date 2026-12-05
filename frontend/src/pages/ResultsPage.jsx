@@ -3,7 +3,7 @@ import { api } from "../lib/api.js";
 import { PASSCODE_KEY, PasscodeGate } from "../components/PasscodeGate.jsx";
 import { Notice, Spinner, StatTile } from "../components/ui.jsx";
 
-// Results: evidence for an AI awards nomination (SME AI Impact Awards, IMDA and SBF).
+// Results: how the booking system performs, measured from real bookings.
 // Every number is computed from the booking app's records; test bookings are left out.
 // The only typed-in numbers are the "before AI" baseline, which no system recorded.
 
@@ -17,7 +17,7 @@ function minutesLabel(m) {
   return `${(m / 60).toFixed(1)} h`;
 }
 
-function nominationText(r) {
+function summaryText(r) {
   const t = r.total;
   const b = r.baseline || {};
   const lines = [
@@ -61,8 +61,8 @@ function Baseline({ r, passcode, onSaved, onAuthError }) {
     <section className="card mt-6 px-5 py-5">
       <h2 className="display text-lg font-semibold text-bone-50">Before AI, and go-live date</h2>
       <p className="mt-1 text-sm text-bone-500">
-        No system recorded how bookings were handled before, so type your best honest estimate once. The
-        judges compare these with the measured figures above.
+        No system recorded how bookings were handled before, so type your best honest estimate once. It is
+        shown beside the measured figures above for comparison.
       </p>
       <label className="mt-4 block text-sm text-bone-200">
         Go-live date (first real customers; leave empty to start from the first non-test booking)
@@ -154,7 +154,7 @@ export default function ResultsPage() {
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(nominationText(r));
+      await navigator.clipboard.writeText(summaryText(r));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -164,7 +164,7 @@ export default function ResultsPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8">
-      <p className="eyebrow">Evidence for an AI awards nomination</p>
+      <p className="eyebrow">Measured from real bookings</p>
       <h1 className="display mt-1 text-3xl font-semibold text-bone-50">Results</h1>
       <p className="mt-2 text-sm text-bone-500">
         Computed from real bookings only. {r.test_bookings} test booking{r.test_bookings === 1 ? " is" : "s are"} left
@@ -183,8 +183,8 @@ export default function ResultsPage() {
             <p className="text-sm text-bone-200">
               Live since <strong>{r.live_from}</strong> — <strong>{r.days_live}</strong> day{r.days_live === 1 ? "" : "s"}.{" "}
               {sixMonths
-                ? "Six months of use reached: the awards' minimum."
-                : `Six months of use (the awards' minimum) on ${r.six_months_on}.`}
+                ? "Six months of use reached."
+                : `Six months of use on ${r.six_months_on}.`}
             </p>
           </div>
 
@@ -235,8 +235,8 @@ export default function ResultsPage() {
           </section>
 
           <section className="card mt-6 px-5 py-5">
-            <h2 className="display text-lg font-semibold text-bone-50">Summary for the nomination form</h2>
-            <pre className="mt-3 whitespace-pre-wrap text-sm text-bone-200">{nominationText(r)}</pre>
+            <h2 className="display text-lg font-semibold text-bone-50">Summary to copy</h2>
+            <pre className="mt-3 whitespace-pre-wrap text-sm text-bone-200">{summaryText(r)}</pre>
             <button type="button" onClick={copy} className="btn-ghost mt-3">
               {copied ? "Copied" : "Copy"}
             </button>
