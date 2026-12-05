@@ -36,6 +36,10 @@ import whatsapp
 log = logging.getLogger(__name__)
 
 KIND = "confirm"
+# 5 Dec 2026: the passenger also hears at once when the booking arrives (pending), and when
+# Confirm is pressed before a driver is chosen; the driver's details then follow separately.
+RECEIVED = "recv_passenger"
+EARLY = "conf_pass_early"
 ROLES = ("driver", "passenger")
 STATUSES = ("confirmed", "in_progress")
 # Only trips still ahead; a stale confirmation for a past trip is noise.
@@ -88,11 +92,13 @@ def driver_notes(notes: str | None) -> str:
     return re.sub(r"\s{2,}", " ", text)
 
 
-def body(booking: dict, role: str, link: str) -> str:
+def body(booking: dict, role: str, link: str, driver_update: bool = False) -> str:
+    """The confirmation with the driver's details. `driver_update`: the passenger was already
+    told the booking is confirmed (before a driver was chosen), so this one is about the driver."""
     lines = _trip_lines(booking)
     if role == "passenger":
         driver_phone = _contact(booking, "driver", "phone")
-        head = "Your booking is confirmed."
+        head = ("Your driver is confirmed." if driver_update else "Your booking is confirmed.")
         extra = [f"Driver phone: {driver_phone}"] if driver_phone else []
         action = ("Your booking page, where you can acknowledge the trip and update your "
                   f"details:\n{link}")
@@ -114,11 +120,57 @@ def body(booking: dict, role: str, link: str) -> str:
                       "— Nanyang Limousine", ""])
 
 
-def subject(booking: dict, role: str) -> str:
+def subject(booking: dict, role: str, driver_update: bool = False) -> str:
     reference = booking.get("reference") or ""
     if role == "driver":
         return f"New job {reference}"
+    if driver_update:
+        return f"Your driver for {reference}"
     return f"Booking confirmed {reference}"
+
+
+def _money(booking: dict) -> str | None:
+    cents = booking.get("quoted_total_cents")
+    if not cents:
+        return None
+    return f"{booking.get('currency') or 'SGD'} {int(cents) / 100:,.2f}".replace("SGD ", "S$")
+
+
+def track_link(base_url: str, booking: dict) -> str:
+    return f"{base_url}/track?ref={booking.get('reference') or ''}"
+
+
+def received_subject(booking: dict) -> str:
+    return f"Booking received {booking.get('reference') or ''} (pending confirmation)"
+
+
+def received_body(booking: dict, link: str) -> str:
+    """Sent the moment a booking arrives, so the customer is not left wondering."""
+    total = _money(booking)
+    return "\n".join([
+        "Thank you, we have received your booking.",
+        "It is pending confirmation. We will email you again as soon as it is confirmed.",
+        "", *_trip_lines(booking), *([f"Quoted total: {total}"] if total else []), "",
+        f"Check its status any time:\n{link}", "",
+        "If anything changes, WhatsApp or WeChat us.", "",
+        "— Nanyang Limousine", ""])
+
+
+def early_subject(booking: dict) -> str:
+    return f"Booking confirmed {booking.get('reference') or ''}"
+
+
+def early_body(booking: dict, link: str) -> str:
+    """Confirm pressed before a driver is chosen (common for advance bookings)."""
+    return "\n".join([
+        "Your booking is confirmed.", "", *_trip_lines(booking), "",
+        "We will email your driver's name, phone number and car separately once a driver "
+        "is assigned.", "",
+        f"Your booking page, where you can acknowledge the trip and update your details:\n{link}",
+        "", reminders._details_line(link, "passenger").strip(), "",
+        "We will remind you 60 and 15 minutes before pickup. If anything changes, "
+        "WhatsApp or WeChat us.", "",
+        "— Nanyang Limousine", ""])
 
 
 def whatsapp_text(booking: dict, role: str, link: str) -> str:
@@ -146,8 +198,8 @@ def whatsapp_text(booking: dict, role: str, link: str) -> str:
     ])
 
 
-async def _send_email(booking: dict, role: str, address: str, link: str) -> str | None:
-    """Send one confirmation. Returns an error text, or None when it went."""
+async def _mail(address: str, subject_text: str, text: str, who: str) -> str | None:
+    """Send one email. Returns an error text, or None when it went."""
     configured = notify.config()
     if configured is None:
         return "email is not configured (GMAIL_USER / GMAIL_APP_PASSWORD, or the MAIL_SMTP_* settings)"
@@ -155,23 +207,79 @@ async def _send_email(booking: dict, role: str, address: str, link: str) -> str 
     message = EmailMessage()
     message["From"] = user
     message["To"] = address
-    message["Subject"] = subject(booking, role)
-    message.set_content(body(booking, role, link))
+    message["Subject"] = subject_text
+    message.set_content(text)
     try:
         await run_in_threadpool(notify._send, user, password, message)
     except Exception as exc:          # noqa: BLE001
-        return notify._redact(f"{role}: {type(exc).__name__}: {exc}", password)
+        return notify._redact(f"{who}: {type(exc).__name__}: {exc}", password)
     return None
+
+
+async def _send_email(booking: dict, role: str, address: str, link: str,
+                      driver_update: bool = False) -> str | None:
+    """Send one confirmation. Returns an error text, or None when it went."""
+    return await _mail(address, subject(booking, role, driver_update),
+                       body(booking, role, link, driver_update), role)
+
+
+async def _once(booking_id: int, kind: str, now: datetime, address: str,
+                subject_text: str, text: str) -> bool:
+    """Claim, send, record: each passenger message goes once. True when it went."""
+    if not await reminder_log.claim(booking_id, kind, now):
+        return False
+    error = await _mail(address, subject_text, text, "passenger")
+    await reminder_log.record(booking_id, kind,
+                              reminder_log.STATE_FAILED if error else reminder_log.STATE_SENT, error)
+    return error is None
+
+
+async def send_received(booking: dict, base_url: str | None, now: datetime) -> bool:
+    """The 'we have your booking' email, straight after it arrives. Never raises."""
+    try:
+        address = _contact(booking, "passenger", "email")
+        if address is None or not base_url or booking.get("status") != "pending":
+            return False
+        booking_id = int(booking.get("booking_id") or booking["id"])
+        return await _once(booking_id, RECEIVED, now, address, received_subject(booking),
+                           received_body(booking, track_link(base_url, booking)))
+    except Exception:                          # noqa: BLE001 — never breaks taking a booking
+        log.warning("booking-received email failed", exc_info=True)
+        return False
+
+
+async def _send_early(booking: dict, base_url: str, now: datetime) -> bool:
+    address = _contact(booking, "passenger", "email")
+    if address is None:
+        return False
+    booking_id = int(booking.get("booking_id") or booking["id"])
+    if await reminder_log.get(booking_id, email_kind("passenger")):
+        return False                           # already had the full confirmation
+    tokens = await acks.ensure_tokens(booking_id)
+    if "passenger" not in tokens:
+        return False
+    return await _once(booking_id, EARLY, now, address, early_subject(booking),
+                       early_body(booking, f"{base_url}/ack/{tokens['passenger']}"))
 
 
 async def send(booking: dict, base_url: str | None, now: datetime) -> list[str]:
     """Email each person not yet told. Never raises. Returns the roles emailed."""
-    if not ready(booking) or not base_url:
+    if not base_url:
+        return []
+    if not ready(booking):
+        # Confirmed but no driver yet: tell the passenger it is confirmed; driver details follow.
+        if booking.get("status") in STATUSES:
+            try:
+                if await _send_early(booking, base_url, now):
+                    return ["passenger"]
+            except Exception:                  # noqa: BLE001
+                log.warning("early confirmation failed", exc_info=True)
         return []
     booking_id = int(booking.get("booking_id") or booking["id"])
     sent: list[str] = []
     try:
         tokens = await acks.ensure_tokens(booking_id)
+        early = bool(await reminder_log.get(booking_id, EARLY))
         for role in ROLES:
             address = _contact(booking, role, "email")
             if address is None or role not in tokens:
@@ -179,7 +287,8 @@ async def send(booking: dict, base_url: str | None, now: datetime) -> list[str]:
             kind = email_kind(role)
             if not await reminder_log.claim(booking_id, kind, now):
                 continue                       # already told
-            error = await _send_email(booking, role, address, f"{base_url}/ack/{tokens[role]}")
+            error = await _send_email(booking, role, address, f"{base_url}/ack/{tokens[role]}",
+                                      driver_update=early and role == "passenger")
             await reminder_log.record(booking_id, kind,
                                       reminder_log.STATE_FAILED if error else reminder_log.STATE_SENT,
                                       error)
@@ -222,7 +331,10 @@ async def candidates(now: datetime) -> list[dict]:
 
 
 async def run(now: datetime, base_url: str | None) -> int:
-    """The check's pass: send any confirmation still owed. Returns how many were emailed."""
+    """The check's pass: send any confirmation still owed. Returns how many were emailed.
+
+    Only bookings with a driver: the 'confirmed, driver to follow' email goes from the Confirm
+    press itself, so this pass never sweeps older confirmed bookings into sudden emails."""
     count = 0
     for booking in await candidates(now):
         count += len(await send(booking, base_url, now))

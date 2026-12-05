@@ -899,7 +899,7 @@ def quote_route(body: QuoteIn):
 
 
 @app.post("/api/bookings", status_code=201, response_model=BookingCreated)
-async def create_booking(body: BookingIn):
+async def create_booking(body: BookingIn, request: Request):
     _require_db()
     pickup_at = _wall_clock(body.pickup_at)
     if pickup_at < _now_local() - timedelta(minutes=5):
@@ -959,6 +959,14 @@ async def create_booking(body: BookingIn):
                     status_code=503,
                     detail="We couldn't save your booking just now. Please try again.",
                 ) from exc
+
+    # Tell the customer at once that the booking is in (pending confirmation). Never blocks it.
+    try:
+        row = await db.fetch_one("SELECT * FROM bookings WHERE reference = %s", (reference,))
+        if row:
+            await confirmations.send_received(dict(row), _base_url(request), chat.service_now())
+    except Exception:          # noqa: BLE001
+        log.warning("booking-received email skipped for %s", reference, exc_info=True)
 
     return BookingCreated(
         reference=reference,

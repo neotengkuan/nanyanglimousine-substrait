@@ -18,6 +18,7 @@ from __future__ import annotations
 import hmac
 import json
 import math
+import logging
 import os
 import re
 import secrets
@@ -263,6 +264,22 @@ INSERT_SQL = """
 """
 
 
+async def _tell_customer(request: Request, reference: str) -> None:
+    """5 Dec 2026: the customer hears straight away that the booking is in, pending
+    confirmation. Never stops the copy being stored."""
+    try:
+        import chat
+        import confirmations
+        import db
+        from main import _base_url    # imported here: main imports this module
+        row = await db.fetch_one("SELECT * FROM bookings WHERE reference = %s", (reference,))
+        if row:
+            await confirmations.send_received(dict(row), _base_url(request), chat.service_now())
+    except Exception:          # noqa: BLE001
+        logging.getLogger(__name__).warning("booking-received email skipped for %s", reference,
+                                            exc_info=True)
+
+
 @router.post("/api/intake/bookings", summary="Receive a booking from the website's AI chat")
 async def intake_booking(request: Request, x_intake_token: str | None = Header(default=None)):
     """Store one chat booking. 201 when created, 200 when that booking ID was already stored."""
@@ -318,6 +335,7 @@ async def intake_booking(request: Request, x_intake_token: str | None = Header(d
                 int(row["booster_seat"]), int(row["bicycle_rack"]), row["notes"], row["quoted_total_cents"],
                 row["currency"], row["charge_lines_json"],
             ))
+            await _tell_customer(request, reference)
             return answer({"reference": reference, "quoted_total_cents": row["quoted_total_cents"]}, True)
         except Exception as exc:   # noqa: BLE001
             if getattr(exc, "args", (None,))[0] == 1062:      # duplicate key: the same ID arrived twice, or a reference clash

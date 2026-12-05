@@ -65,14 +65,23 @@ def _fake(monkeypatch, claimed: set, mails: list, fail=None):
     async def record(*a):
         return None
 
-    async def send_email(b, role, address, link):
-        mails.append((role, address, link))
+    async def send_email(b, role, address, link, driver_update=False):
+        mails.append((role, address, link) + (("driver_update",) if driver_update else ()))
+        return fail
+
+    async def get(bid, kind):
+        return {"sent_at": NOW} if (bid, kind) in claimed else None
+
+    async def mail(address, subject_text, text, who):
+        mails.append(("mail", address, subject_text))
         return fail
 
     monkeypatch.setattr(confirmations.acks, "ensure_tokens", tokens)
     monkeypatch.setattr(confirmations.reminder_log, "claim", claim)
     monkeypatch.setattr(confirmations.reminder_log, "record", record)
     monkeypatch.setattr(confirmations, "_send_email", send_email)
+    monkeypatch.setattr(confirmations.reminder_log, "get", get)
+    monkeypatch.setattr(confirmations, "_mail", mail)
 
 
 def test_both_told_once(monkeypatch):
@@ -132,3 +141,56 @@ def test_dispatch_save_releases_on_a_changed_driver_email():
     src = (Path(__file__).resolve().parent.parent / "main.py").read_text()
     assert "SELECT id, driver_name, driver_email FROM bookings" in src
     assert "await confirmations.release_driver_email(booking_id)" in src
+
+
+# ------------------------------------------------------------------ 5 Dec 2026: passenger hears early
+
+
+def test_kinds_for_the_early_messages_fit_the_column():
+    assert len(confirmations.RECEIVED) <= 16 and len(confirmations.EARLY) <= 16
+
+
+def test_received_email_goes_once_and_only_while_pending(monkeypatch):
+    claimed, mails = set(), []
+    _fake(monkeypatch, claimed, mails)
+    pending = booking(status="pending", driver_name=None, quoted_total_cents=100500, currency="SGD")
+    assert asyncio.run(confirmations.send_received(pending, "https://book", NOW)) is True
+    assert asyncio.run(confirmations.send_received(pending, "https://book", NOW)) is False
+    assert mails == [("mail", "p@example.com", "Booking received NL-B7LPRN (pending confirmation)")]
+    assert asyncio.run(confirmations.send_received(booking(customer_email=None, status="pending"),
+                                                   "https://book", NOW)) is False
+    text = confirmations.received_body(pending, "https://book/track?ref=NL-B7LPRN")
+    assert "pending confirmation" in text and "S$1,005.00" in text and "/track?ref=NL-B7LPRN" in text
+
+
+def test_confirm_without_driver_tells_passenger_then_driver_details_follow(monkeypatch):
+    claimed, mails = set(), []
+    _fake(monkeypatch, claimed, mails)
+    no_driver = booking(driver_name=None)
+    assert asyncio.run(confirmations.send(no_driver, "https://book", NOW)) == ["passenger"]
+    assert asyncio.run(confirmations.send(no_driver, "https://book", NOW)) == []      # once
+    assert mails == [("mail", "p@example.com", "Booking confirmed NL-B7LPRN")]
+    # Driver chosen later: the driver gets the job, the passenger gets the driver's details.
+    assert sorted(asyncio.run(confirmations.send(booking(), "https://book", NOW))) == ["driver", "passenger"]
+    assert ("passenger", "p@example.com", "https://book/ack/PPPPPPPPPP", "driver_update") in mails
+    assert confirmations.subject(booking(), "passenger", driver_update=True) == "Your driver for NL-B7LPRN"
+    assert "Your driver is confirmed." in confirmations.body(booking(), "passenger", "L", driver_update=True)
+
+
+def test_confirm_with_driver_at_once_sends_one_full_confirmation(monkeypatch):
+    claimed, mails = set(), []
+    _fake(monkeypatch, claimed, mails)
+    asyncio.run(confirmations.send(booking(), "https://book", NOW))
+    assert ("passenger", "p@example.com", "https://book/ack/PPPPPPPPPP") in mails
+    assert not any(m[0] == "mail" for m in mails)
+
+
+def test_early_text_says_driver_details_follow():
+    text = confirmations.early_body(booking(driver_name=None), "https://book/ack/P")
+    assert "Your booking is confirmed." in text and "separately once a driver is assigned" in text
+
+
+def test_both_booking_paths_send_the_received_email():
+    root = Path(__file__).resolve().parent.parent
+    assert "confirmations.send_received" in (root / "main.py").read_text()
+    assert "await _tell_customer(request, reference)" in (root / "intake.py").read_text()
