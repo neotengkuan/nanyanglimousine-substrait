@@ -40,6 +40,9 @@ KIND = "confirm"
 # Confirm is pressed before a driver is chosen; the driver's details then follow separately.
 RECEIVED = "recv_passenger"
 EARLY = "conf_pass_early"
+# The same two messages as ready-to-send WhatsApp: a "due" mark is made when the event happens
+# (even for a customer with no email), and staff tick it off once sent.
+WA_KINDS = {"received": ("wa_recv_due", "wa_recv_pass"), "early": ("wa_early_due", "wa_early_pass")}
 ROLES = ("driver", "passenger")
 STATUSES = ("confirmed", "in_progress")
 # Only trips still ahead; a stale confirmation for a past trip is noise.
@@ -173,8 +176,9 @@ def early_body(booking: dict, link: str) -> str:
         "— Nanyang Limousine", ""])
 
 
-def whatsapp_text(booking: dict, role: str, link: str) -> str:
-    first = ("Your booking is confirmed." if role == "passenger" else "You have a new job.")
+def whatsapp_text(booking: dict, role: str, link: str, driver_update: bool = False) -> str:
+    first = (("Your driver is confirmed." if driver_update else "Your booking is confirmed.")
+             if role == "passenger" else "You have a new job.")
     who = []
     if role == "passenger":
         who.append(f"Driver: {booking.get('driver_name')}")
@@ -196,6 +200,41 @@ def whatsapp_text(booking: dict, role: str, link: str) -> str:
         *who,
         f"{'Acknowledge' if role == 'driver' else 'Your booking'}: {link}",
     ])
+
+
+def whatsapp_received_text(booking: dict, link: str) -> str:
+    total = _money(booking)
+    return "\n".join([
+        f"Nanyang Limousine — booking {booking.get('reference') or ''}",
+        "Thank you, we have received your booking. It is pending confirmation; "
+        "we will message you again once it is confirmed.",
+        f"Pickup {whatsapp._when(booking['pickup_at'])} (Singapore time)",
+        f"At {booking.get('pickup_location') or '—'}",
+        *([f"To {booking['dropoff_location']}"] if booking.get("dropoff_location") else []),
+        *([f"Quoted total: {total}"] if total else []),
+        f"Status: {link}",
+    ])
+
+
+def whatsapp_early_text(booking: dict, link: str) -> str:
+    return "\n".join([
+        f"Nanyang Limousine — booking {booking.get('reference') or ''}",
+        "Your booking is confirmed. We will send your driver's name, phone and car "
+        "once a driver is assigned.",
+        f"Pickup {whatsapp._when(booking['pickup_at'])} (Singapore time)",
+        f"At {booking.get('pickup_location') or '—'}",
+        f"Your booking: {link}",
+    ])
+
+
+async def _mark_whatsapp_due(booking: dict, which: str, now: datetime) -> None:
+    """Put the WhatsApp version of a passenger message on the list (once), if there is a phone."""
+    if _contact(booking, "passenger", "phone") is None:
+        return
+    booking_id = int(booking.get("booking_id") or booking["id"])
+    due, _sent = WA_KINDS[which]
+    if await reminder_log.claim(booking_id, due, now):
+        await reminder_log.record(booking_id, due, reminder_log.STATE_SKIPPED, "WhatsApp due")
 
 
 async def _mail(address: str, subject_text: str, text: str, who: str) -> str | None:
@@ -237,8 +276,11 @@ async def _once(booking_id: int, kind: str, now: datetime, address: str,
 async def send_received(booking: dict, base_url: str | None, now: datetime) -> bool:
     """The 'we have your booking' email, straight after it arrives. Never raises."""
     try:
+        if not base_url or booking.get("status") != "pending":
+            return False
+        await _mark_whatsapp_due(booking, "received", now)
         address = _contact(booking, "passenger", "email")
-        if address is None or not base_url or booking.get("status") != "pending":
+        if address is None:
             return False
         booking_id = int(booking.get("booking_id") or booking["id"])
         return await _once(booking_id, RECEIVED, now, address, received_subject(booking),
@@ -249,12 +291,13 @@ async def send_received(booking: dict, base_url: str | None, now: datetime) -> b
 
 
 async def _send_early(booking: dict, base_url: str, now: datetime) -> bool:
-    address = _contact(booking, "passenger", "email")
-    if address is None:
-        return False
     booking_id = int(booking.get("booking_id") or booking["id"])
     if await reminder_log.get(booking_id, email_kind("passenger")):
         return False                           # already had the full confirmation
+    await _mark_whatsapp_due(booking, "early", now)
+    address = _contact(booking, "passenger", "email")
+    if address is None:
+        return False
     tokens = await acks.ensure_tokens(booking_id)
     if "passenger" not in tokens:
         return False
@@ -312,6 +355,42 @@ async def release_driver_email(booking_id: int) -> None:
     because the phone number did not change."""
     await db.execute("DELETE FROM booking_reminders WHERE booking_id = %s AND kind = %s",
                      (booking_id, email_kind("driver")))
+
+
+async def whatsapp_passenger_due(now: datetime, base_url: str) -> list[dict]:
+    """The 'received' and 'confirmed, driver to follow' WhatsApp messages still to send.
+
+    A 'received' item drops off once the booking is no longer pending; a 'confirmed' item
+    drops off once a driver is assigned (the driver-details message replaces it)."""
+    items: list[dict] = []
+    for which, (due, sent) in WA_KINDS.items():
+        rows = await db.fetch_all(
+            """
+            SELECT b.*, b.id AS booking_id
+            FROM bookings b
+            JOIN booking_reminders d ON d.booking_id = b.id AND d.kind = %s
+            LEFT JOIN booking_reminders s ON s.booking_id = b.id AND s.kind = %s
+            WHERE s.booking_id IS NULL AND b.pickup_at >= %s
+            ORDER BY b.pickup_at
+            """,
+            (due, sent, now),
+        )
+        for r in rows:
+            b = dict(r)
+            if which == "received" and b.get("status") != "pending":
+                continue
+            if which == "early" and (b.get("status") not in STATUSES
+                                     or (b.get("driver_name") or "").strip()):
+                continue
+            if which == "received":
+                text = whatsapp_received_text(b, track_link(base_url, b))
+            else:
+                tokens = await acks.ensure_tokens(int(b["booking_id"]))
+                text = whatsapp_early_text(b, f"{base_url}/ack/{tokens.get('passenger', '')}")
+            link = whatsapp.link_for(b.get("customer_phone") or "", text)
+            items.append({"booking": b, "kind": which, "link": link,
+                          "problem": None if link else "the passenger's phone number is not usable for WhatsApp"})
+    return items
 
 
 async def candidates(now: datetime) -> list[dict]:

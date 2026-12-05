@@ -520,7 +520,7 @@ class WhatsAppDue(BaseModel):
     booking_id: int
     reference: str
     pickup_at: str
-    kind: str                  # "ack" (T-60) | "arrival" (T-15) | "feedback" (after the trip) | "confirm" | "offer"
+    kind: str                  # "ack" (T-60) | "arrival" (T-15) | "feedback" (after the trip) | "confirm" | "offer" | "received" | "early"
     role: str                  # "driver" | "passenger"
     link: str | None
     problem: str | None
@@ -536,7 +536,7 @@ class WhatsAppDueList(BaseModel):
 
 class WhatsAppSentIn(BaseModel):
     booking_id: int
-    kind: str = Field(pattern="^(ack|arrival|feedback|confirm|offer)$")
+    kind: str = Field(pattern="^(ack|arrival|feedback|confirm|offer|received|early)$")
     role: str = Field(pattern="^(driver|passenger)$")
     offer_id: int | None = None
 
@@ -2024,8 +2024,11 @@ async def admin_whatsapp_due(request: Request):
             elif role not in tokens:
                 problem = f"the {role}'s link could not be created"
             else:
+                told_early = role == "passenger" and bool(
+                    await reminder_log.get(booking_id, confirmations.EARLY)
+                    or await reminder_log.get(booking_id, confirmations.WA_KINDS["early"][0]))
                 link = whatsapp.link_for(phone, confirmations.whatsapp_text(
-                    booking, role, f"{base}/ack/{tokens[role]}"))
+                    booking, role, f"{base}/ack/{tokens[role]}", driver_update=told_early))
                 if link is None:
                     problem = f"the {role}'s phone number is not usable for WhatsApp"
             items.append(WhatsAppDue(
@@ -2033,6 +2036,15 @@ async def admin_whatsapp_due(request: Request):
                 pickup_at=str(booking["pickup_at"]).replace(" ", "T")[:16],
                 kind=confirmations.KIND, role=role, link=link, problem=problem, sent_at=None,
             ))
+    # Passenger: "booking received" and "confirmed, driver to follow" (5 Dec 2026), the
+    # WhatsApp twins of those emails, until staff tick them off.
+    for it in await confirmations.whatsapp_passenger_due(now, base):
+        b = it["booking"]
+        items.append(WhatsAppDue(
+            booking_id=int(b["booking_id"]), reference=b.get("reference") or "",
+            pickup_at=str(b["pickup_at"]).replace(" ", "T")[:16], kind=it["kind"], role="passenger",
+            link=it["link"], problem=it["problem"], sent_at=None,
+        ))
     # Job offers to drivers (4 Dec 2026), until staff tick them off or the job is taken.
     for o in await offers.whatsapp_due():
         link = whatsapp.link_for(o["driver_phone"], offers.whatsapp_text(o, f"{base}/offer/{o['token']}"))
@@ -2059,8 +2071,11 @@ async def admin_whatsapp_sent(body: WhatsAppSentIn):
             raise HTTPException(status_code=422, detail="Which offer? offer_id is missing.")
         await offers.mark_whatsapp(body.offer_id, now)
         return {"sent_at": now.strftime("%Y-%m-%dT%H:%M:%S")}
-    kind = (confirmations.whatsapp_kind(body.role) if body.kind == confirmations.KIND
-            else whatsapp.log_kind(body.kind, body.role))
+    if body.kind in confirmations.WA_KINDS:
+        kind = confirmations.WA_KINDS[body.kind][1]
+    else:
+        kind = (confirmations.whatsapp_kind(body.role) if body.kind == confirmations.KIND
+                else whatsapp.log_kind(body.kind, body.role))
     if await reminder_log.claim(body.booking_id, kind, now):
         await reminder_log.record(body.booking_id, kind, reminder_log.STATE_SENT, "WhatsApp, sent by staff")
     sent = await reminder_log.get(body.booking_id, kind)

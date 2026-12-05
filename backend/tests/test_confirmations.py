@@ -194,3 +194,45 @@ def test_both_booking_paths_send_the_received_email():
     root = Path(__file__).resolve().parent.parent
     assert "confirmations.send_received" in (root / "main.py").read_text()
     assert "await _tell_customer(request, reference)" in (root / "intake.py").read_text()
+
+
+# ------------------------------------------------------------------ 5 Dec 2026: WhatsApp twins
+
+
+def test_whatsapp_marks_made_with_the_emails_even_without_email(monkeypatch):
+    claimed, mails = set(), []
+    _fake(monkeypatch, claimed, mails)
+    asyncio.run(confirmations.send_received(booking(status="pending", customer_email=None),
+                                            "https://book", NOW))
+    assert (9, "wa_recv_due") in claimed and mails == []
+    asyncio.run(confirmations.send(booking(driver_name=None), "https://book", NOW))
+    assert (9, "wa_early_due") in claimed
+
+
+def test_no_whatsapp_mark_without_a_phone(monkeypatch):
+    claimed, mails = set(), []
+    _fake(monkeypatch, claimed, mails)
+    asyncio.run(confirmations.send_received(booking(status="pending", customer_phone=""),
+                                            "https://book", NOW))
+    assert (9, "wa_recv_due") not in claimed
+
+
+def test_whatsapp_texts():
+    r = confirmations.whatsapp_received_text(booking(quoted_total_cents=9500), "https://book/track?ref=X")
+    assert "pending confirmation" in r and "S$95.00" in r and "https://book/track?ref=X" in r
+    e = confirmations.whatsapp_early_text(booking(driver_name=None), "https://book/ack/P")
+    assert "Your booking is confirmed." in e and "once a driver is assigned" in e
+    d = confirmations.whatsapp_text(booking(), "passenger", "L", driver_update=True)
+    assert d.splitlines()[1] == "Your driver is confirmed." and "Driver: anthony" in d
+
+
+def test_wa_kind_names_fit_the_column():
+    for due, sent in confirmations.WA_KINDS.values():
+        assert len(due) <= 16 and len(sent) <= 16
+
+
+def test_due_list_and_tick_off_know_the_new_kinds():
+    src = (Path(__file__).resolve().parent.parent / "main.py").read_text()
+    assert "confirmations.whatsapp_passenger_due(now, base)" in src
+    assert "ack|arrival|feedback|confirm|offer|received|early" in src
+    assert "confirmations.WA_KINDS[body.kind][1]" in src

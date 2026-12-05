@@ -303,7 +303,7 @@ function CaseRow({ item, passcode, onChanged, onAuthError }) {
 // The scheduler's reminders (T-60 acknowledgement, T-15 arrival) also go on WhatsApp.
 // Click mode: each item opens WhatsApp with the message typed in; staff press Send and the
 // item is ticked off. Refreshes every minute so new reminders appear without a reload.
-const WA_KIND = { offer: "job offer", confirm: "booking confirmation", ack: "acknowledgement", arrival: "arrival", feedback: "feedback (after the trip)" };
+const WA_KIND = { offer: "job offer", received: "booking received (pending)", early: "booking confirmed (driver to follow)", confirm: "booking confirmation", ack: "acknowledgement", arrival: "arrival", feedback: "feedback (after the trip)" };
 
 function WhatsAppDuePanel({ passcode, onAuthError }) {
   const [data, setData] = useState(null);
