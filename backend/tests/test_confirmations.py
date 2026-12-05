@@ -112,3 +112,23 @@ def test_driver_sees_the_note_without_the_customer_price():
         == "Wheelchair. Call on arrival"
     p = confirmations.body(booking(notes=note), "passenger", "https://x/ack/T")
     assert "phone, email or flight" in p
+
+
+def test_new_driver_email_frees_only_the_driver_email_mark(monkeypatch):
+    """5 Dec 2026: a driver's address fixed after Confirm (yahoo → gmail) got nothing, because
+    the first attempt had already claimed the confirmation. A changed address frees that claim."""
+    deleted = []
+
+    async def execute(sql, args):
+        deleted.append(args)
+        return 1
+
+    monkeypatch.setattr(confirmations.db, "execute", execute)
+    asyncio.run(confirmations.release_driver_email(9))
+    assert deleted == [(9, "conf_driver")]
+
+
+def test_dispatch_save_releases_on_a_changed_driver_email():
+    src = (Path(__file__).resolve().parent.parent / "main.py").read_text()
+    assert "SELECT id, driver_name, driver_email FROM bookings" in src
+    assert "await confirmations.release_driver_email(booking_id)" in src

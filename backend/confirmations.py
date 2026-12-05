@@ -197,6 +197,14 @@ async def release_driver(booking_id: int) -> None:
                          (booking_id, kind))
 
 
+async def release_driver_email(booking_id: int) -> None:
+    """The driver's email address changed: the confirmation sent (or failed) to the old
+    address does not count, so the next save or check emails the new one. WhatsApp is kept,
+    because the phone number did not change."""
+    await db.execute("DELETE FROM booking_reminders WHERE booking_id = %s AND kind = %s",
+                     (booking_id, email_kind("driver")))
+
+
 async def candidates(now: datetime) -> list[dict]:
     """Confirmed bookings with a driver, still ahead, for the check and the WhatsApp list."""
     rows = await db.fetch_all(

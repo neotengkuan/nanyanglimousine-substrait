@@ -2249,7 +2249,7 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
     # MySQL reports 0 affected rows when the UPDATE is a no-op (same values), so
     # existence is decided by the read-back, not by the affected count.
     existing = await db.fetch_one(
-        "SELECT id, driver_name FROM bookings WHERE id = %s", (booking_id,)
+        "SELECT id, driver_name, driver_email FROM bookings WHERE id = %s", (booking_id,)
     )
     if existing is None:
         raise HTTPException(status_code=404, detail="Booking not found.")
@@ -2269,6 +2269,10 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
     if body.driver_name is not None and after != before:
         await acks.reassign_driver(booking_id, before or None)
         await confirmations.release_driver(booking_id)
+    elif body.driver_email is not None and \
+            (body.driver_email.strip().lower() != (existing.get("driver_email") or "").strip().lower()):
+        # Same driver, new address (e.g. a typo fixed): email the job to the new address.
+        await confirmations.release_driver_email(booking_id)
 
     row = await db.fetch_one("SELECT * FROM bookings WHERE id = %s", (booking_id,))
     # Confirmed with a driver: tell the driver and the passenger now, not at T-60.
