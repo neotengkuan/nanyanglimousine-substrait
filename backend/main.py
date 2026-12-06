@@ -250,6 +250,7 @@ class Booking(BaseModel):
     driver_phone: str | None
     # Staff-only, like driver_phone: never on PublicBooking.
     driver_email: str | None
+    driver_plate: str | None = None    # the car's plate (V14), shown to the passenger with the driver
     admin_notes: str | None
     created_at: str
     test_booking: bool = False
@@ -311,6 +312,7 @@ class StatusUpdate(BaseModel):
     driver_name: str | None = Field(default=None, max_length=120)
     driver_phone: str | None = Field(default=None, max_length=40)
     driver_email: str | None = Field(default=None, max_length=254)
+    driver_plate: str | None = Field(default=None, max_length=20)
     admin_notes: str | None = Field(default=None, max_length=2000)
     # Kept out of the Results page (V16). Ticked on the dispatch board while testing.
     test_booking: bool | None = None
@@ -507,10 +509,20 @@ class AckEventIn(BaseModel):
     comment: str | None = Field(default=None, max_length=1000)
 
 
+class MessageState(BaseModel):
+    label: str
+    role: str
+    state: str | None          # sent | failed | skipped | None (not sent yet)
+    at: str | None = None
+    error: str | None = None
+
+
 class AckLinks(BaseModel):
     driver: str | None
     passenger: str | None
     base_url: str
+    # Which emails went, for this booking (6 Dec 2026): so staff can see a missing one.
+    messages: list[MessageState] = []
 
 
 class WhatsAppLink(BaseModel):
@@ -798,6 +810,7 @@ def _row_to_booking(row: dict) -> Booking:
         driver_name=row["driver_name"],
         driver_phone=row.get("driver_phone") if hasattr(row, "get") else row["driver_phone"],
         driver_email=row.get("driver_email") if hasattr(row, "get") else row["driver_email"],
+        driver_plate=row.get("driver_plate") if hasattr(row, "get") else None,
         admin_notes=row["admin_notes"],
         created_at=_iso(row["created_at"]),
         test_booking=bool(row.get("test_booking") if hasattr(row, "get") else 0),
@@ -1463,7 +1476,48 @@ async def admin_booking_ack_links(booking_id: int, request: Request):
         driver=f"{base}/ack/{tokens['driver']}" if "driver" in tokens else None,
         passenger=f"{base}/ack/{tokens['passenger']}" if "passenger" in tokens else None,
         base_url=base,
+        messages=await _message_states(booking_id),
     )
+
+
+_MESSAGE_KINDS = (
+    ("Passenger: booking received", "passenger", confirmations.RECEIVED),
+    ("Passenger: confirmed, driver to follow", "passenger", confirmations.EARLY),
+    ("Passenger: driver details", "passenger", confirmations.email_kind("passenger")),
+    ("Driver: new job", "driver", confirmations.email_kind("driver")),
+)
+
+
+async def _message_states(booking_id: int) -> list[MessageState]:
+    out = []
+    for label, role, kind in _MESSAGE_KINDS:
+        row = await reminder_log.get(booking_id, kind)
+        out.append(MessageState(label=label, role=role, state=(row or {}).get("state"),
+                                at=(row or {}).get("sent_at"), error=(row or {}).get("error")))
+    return out
+
+
+class ResendIn(BaseModel):
+    role: str = Field(pattern="^(driver|passenger)$")
+
+
+@app.post("/api/admin/bookings/{booking_id}/resend", response_model=AckLinks,
+          dependencies=[Depends(require_admin)], summary="Email the confirmation again")
+async def admin_resend_confirmation(booking_id: int, body: ResendIn, request: Request):
+    """Send the driver's 'new job' or the passenger's driver-details email again, e.g. after
+    the address was added late. Its WhatsApp goes back on the Cases list too."""
+    _require_db()
+    row = await db.fetch_one("SELECT * FROM bookings WHERE id = %s", (booking_id,))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    if not confirmations.ready({**dict(row), "booking_id": booking_id}):
+        raise HTTPException(status_code=422, detail="Confirm the booking and add a driver first.")
+    if body.role == "driver":
+        await confirmations.release_driver(booking_id)
+    else:
+        await confirmations.release_passenger(booking_id)
+    await confirmations.send({**dict(row), "booking_id": booking_id}, _base_url(request), chat.service_now())
+    return await admin_booking_ack_links(booking_id, request)
 
 
 # ------------------------------------------------------------------ chat routes
@@ -2342,6 +2396,9 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
     if body.driver_email is not None:
         sets.append("driver_email = %s")
         args.append(body.driver_email.strip() or None)
+    if body.driver_plate is not None:
+        sets.append("driver_plate = %s")
+        args.append(re.sub(r"\s+", "", body.driver_plate).upper() or None)
     if body.admin_notes is not None:
         sets.append("admin_notes = %s")
         args.append(body.admin_notes.strip() or None)
@@ -2366,7 +2423,7 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
     # MySQL reports 0 affected rows when the UPDATE is a no-op (same values), so
     # existence is decided by the read-back, not by the affected count.
     existing = await db.fetch_one(
-        "SELECT id, driver_name, driver_email FROM bookings WHERE id = %s", (booking_id,)
+        "SELECT id, driver_name, driver_email, driver_plate FROM bookings WHERE id = %s", (booking_id,)
     )
     if existing is None:
         raise HTTPException(status_code=404, detail="Booking not found.")
@@ -2390,6 +2447,11 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
             (body.driver_email.strip().lower() != (existing.get("driver_email") or "").strip().lower()):
         # Same driver, new address (e.g. a typo fixed): email the job to the new address.
         await confirmations.release_driver_email(booking_id)
+    if after == before and before:
+        plate_now = await db.fetch_one("SELECT driver_plate FROM bookings WHERE id = %s", (booking_id,))
+        if ((plate_now or {}).get("driver_plate") or "") != (existing.get("driver_plate") or ""):
+            # Same driver, car plate added or changed: the passenger gets the driver's details again.
+            await confirmations.release_passenger(booking_id)
 
     row = await db.fetch_one("SELECT * FROM bookings WHERE id = %s", (booking_id,))
     # Confirmed with a driver: tell the driver and the passenger now, not at T-60.
@@ -2596,6 +2658,12 @@ async def _link_register_driver(booking_id: int) -> None:
         d = await drivers.by_phone(row.get("driver_phone")) if row else None
         await db.execute("UPDATE bookings SET driver_id = %s WHERE id = %s",
                          (int(d["id"]) if d else None, booking_id))
+        if d:
+            # Missing car plate or email filled from the driver register (6 Dec 2026).
+            await db.execute(
+                "UPDATE bookings SET driver_plate = COALESCE(NULLIF(driver_plate, ''), %s), "
+                "driver_email = COALESCE(NULLIF(driver_email, ''), %s) WHERE id = %s",
+                (d.get("car_plate") or None, d.get("email") or None, booking_id))
     except Exception:                          # noqa: BLE001 — before V17 runs, or a test stub
         log.warning("register link skipped for %s", booking_id, exc_info=True)
 

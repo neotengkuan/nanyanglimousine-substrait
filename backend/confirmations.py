@@ -349,6 +349,17 @@ async def release_driver(booking_id: int) -> None:
                          (booking_id, kind))
 
 
+async def release_passenger(booking_id: int) -> None:
+    """The passenger is to get the driver's details again (car plate added, or a resend).
+    They already know the booking is confirmed, so the next one reads "Your driver is confirmed."
+    (the EARLY mark, kept as 'skipped' so it counts as no message sent)."""
+    for kind in (email_kind("passenger"), whatsapp_kind("passenger")):
+        await db.execute("DELETE FROM booking_reminders WHERE booking_id = %s AND kind = %s",
+                         (booking_id, kind))
+    if await reminder_log.claim(booking_id, EARLY, datetime.now()):
+        await reminder_log.record(booking_id, EARLY, reminder_log.STATE_SKIPPED, "details resent")
+
+
 async def release_driver_email(booking_id: int) -> None:
     """The driver's email address changed: the confirmation sent (or failed) to the old
     address does not count, so the next save or check emails the new one. WhatsApp is kept,

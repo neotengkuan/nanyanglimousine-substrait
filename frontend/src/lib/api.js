@@ -85,6 +85,8 @@ export const api = {
     request(`/admin/cases${status && status !== "open" ? `?status=${status}` : ""}`, { passcode }),
   adminCaseStatus: (passcode, id, status) =>
     request(`/admin/cases/${id}`, { method: "PATCH", body: { status }, passcode }),
+  adminResend: (passcode, bookingId, role) =>
+    request(`/admin/bookings/${bookingId}/resend`, { method: "POST", body: { role }, passcode }),
   adminAckLinks: (passcode, bookingId) =>
     request(`/admin/cases/booking/${bookingId}/links`, { passcode }),
   adminRunCheck: (passcode) => request("/admin/cases/check", { method: "POST", passcode }),

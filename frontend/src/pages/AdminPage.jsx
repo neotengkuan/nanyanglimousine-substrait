@@ -26,6 +26,7 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
   const [driver, setDriver] = useState(booking.driver_name || "");
   const [driverPhone, setDriverPhone] = useState(booking.driver_phone || "");
   const [driverEmail, setDriverEmail] = useState(booking.driver_email || "");
+  const [driverPlate, setDriverPlate] = useState(booking.driver_plate || "");
   const [err, setErr] = useState("");
 
   const patch = async (payload) => {
@@ -197,16 +198,26 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
             value={driverEmail}
             onChange={(e) => setDriverEmail(e.target.value)}
           />
+          <input
+            aria-label={`Car plate for ${booking.reference}`}
+            placeholder="Car plate"
+            autoCapitalize="characters"
+            className="field !w-28 !px-2.5 !py-1.5 !text-xs uppercase"
+            value={driverPlate}
+            onChange={(e) => setDriverPlate(e.target.value)}
+          />
           <button
             type="button"
             onClick={() =>
-              patch({ driver_name: driver, driver_phone: driverPhone, driver_email: driverEmail })
+              patch({ driver_name: driver, driver_phone: driverPhone, driver_email: driverEmail,
+                      driver_plate: driverPlate })
             }
             disabled={
               busy ||
               (driver === (booking.driver_name || "") &&
                 driverPhone === (booking.driver_phone || "") &&
-                driverEmail === (booking.driver_email || ""))
+                driverEmail === (booking.driver_email || "") &&
+                driverPlate === (booking.driver_plate || ""))
             }
             className="btn-ghost !px-3 !py-1.5 !text-xs"
           >
@@ -371,6 +382,19 @@ function AckLinks({ booking, passcode, onAuthError }) {
     }
   };
 
+  const resend = async (role) => {
+    setBusy(true);
+    setError("");
+    try {
+      setLinks(await api.adminResend(passcode, booking.id, role));
+    } catch (e) {
+      if (e.status === 401) onAuthError();
+      else setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const toggle = () => {
     const next = !open;
     setOpen(next);
@@ -390,7 +414,7 @@ function AckLinks({ booking, passcode, onAuthError }) {
   return (
     <div className="mt-2">
       <button type="button" onClick={toggle} className="text-xs text-bone-500 underline-offset-2 hover:text-bone-300 hover:underline">
-        {open ? "Hide acknowledgement links" : "Acknowledgement links"}
+        {open ? "Hide acknowledgement links" : "Acknowledgement links and emails"}
       </button>
       {open && (
         <div className="mt-2 space-y-2 rounded-lg bg-ink-950/60 p-3">
@@ -414,6 +438,33 @@ function AckLinks({ booking, passcode, onAuthError }) {
                 </div>
               </div>
             ))}
+          {links && links.messages && links.messages.length > 0 && (
+            <div className="border-t border-ink-700/60 pt-2 text-xs">
+              <p className="text-bone-500">Emails for this booking</p>
+              <ul className="mt-1 space-y-1">
+                {links.messages.map((m) => (
+                  <li key={m.label} className="flex flex-wrap items-center gap-2">
+                    <span className="text-bone-300">{m.label}:</span>
+                    {m.state === "sent" ? (
+                      <span className="text-emerald-300">sent {m.at ? m.at.replace("T", " ").slice(0, 16) : ""}</span>
+                    ) : m.state === "failed" ? (
+                      <span className="text-rose-300" title={m.error || undefined}>failed: {m.error || "unknown error"}</span>
+                    ) : (
+                      <span className="text-bone-500">not sent</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {["driver", "passenger"].map((role) => (
+                  <button key={role} type="button" disabled={busy} onClick={() => resend(role)}
+                    className="btn-ghost !px-2 !py-1 !text-[10px]">
+                    Resend to {role}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <p className="text-[11px] text-bone-500">
             Links work until 2 hours after pickup. The driver's page also confirms arrival
             from 30 minutes before pickup.

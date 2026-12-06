@@ -139,7 +139,7 @@ def test_new_driver_email_frees_only_the_driver_email_mark(monkeypatch):
 
 def test_dispatch_save_releases_on_a_changed_driver_email():
     src = (Path(__file__).resolve().parent.parent / "main.py").read_text()
-    assert "SELECT id, driver_name, driver_email FROM bookings" in src
+    assert "SELECT id, driver_name, driver_email, driver_plate FROM bookings" in src
     assert "await confirmations.release_driver_email(booking_id)" in src
 
 
