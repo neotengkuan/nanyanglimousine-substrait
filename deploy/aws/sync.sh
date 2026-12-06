@@ -28,6 +28,14 @@ if [ -f app.env ] && ! grep -q '^CREW_LOOKUP_TOKEN=.' app.env; then
   log "made CREW_LOOKUP_TOKEN"
 fi
 
+# The chatbot API's address (public, not a secret): the triage crew's live fare quotes and the
+# acknowledgement copies to DynamoDB use it. Its key (CHAT_API_KEY) is a secret: set_one.sh only.
+if [ -f app.env ] && ! grep -q '^CHAT_API_URL=.' app.env; then
+  (umask 077; sed -i '/^CHAT_API_URL=/d' app.env; echo "CHAT_API_URL=https://ogxitxutu2.execute-api.us-east-1.amazonaws.com" >> app.env)
+  log "added CHAT_API_URL"
+  "${C[@]}" up -d --force-recreate backend crew >/dev/null 2>&1 || true
+fi
+
 if [ "$NEW_APP" != "$OLD_APP" ]; then
   FRONT=yes
   if [ "$OLD_APP" != none ] && git -C "$APP" cat-file -e "$OLD_APP" 2>/dev/null \
