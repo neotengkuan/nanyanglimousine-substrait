@@ -386,6 +386,12 @@ class CaseOut(BaseModel):
     # The acknowledgement/arrival reminder outcome, kept apart from the owner alert.
     reminder_state: str | None = None
     reminder_error: str | None = None
+    # A customer's booking-page message (6 Dec 2026): the triage crew's draft reply.
+    draft_reply: str | None = None
+    draft_state: str | None = None
+    draft_note: str | None = None
+    # Ready-to-send WhatsApp of the draft, to the case's contact number (staff press Send).
+    draft_whatsapp: str | None = None
 
 
 class CaseList(BaseModel):
@@ -1078,6 +1084,93 @@ async def get_acknowledgement(token: str):
         response=summary.get("response"),
         responded_at=summary.get("responded_at"),
     )
+
+
+class CustomerMessageIn(BaseModel):
+    text: str = Field(default="", max_length=1000)
+    urgent: bool = False
+
+
+URGENT_TEXT = "URGENT: my driver is not here."
+MESSAGES_PER_HOUR = 5
+CREW_DRAFT_URL = os.environ.get("CREW_DRAFT_URL", "http://crew:8000/api/internal/draft")
+
+
+async def _crew_draft(case_id: int, message: str) -> None:
+    """Ask the triage crew for a reply to a booking-page message, and keep it on the case.
+    Runs after the customer has their answer; never raises."""
+    token = os.environ.get("CREW_LOOKUP_TOKEN", "").strip()
+    if not token:
+        await cases.set_draft(case_id, "failed", note="the triage crew is not set up here")
+        return
+    try:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=240) as client:
+            r = await client.post(CREW_DRAFT_URL, json={"message": message},
+                                  headers={"X-Crew-Token": token})
+        r.raise_for_status()
+        out = r.json()
+    except Exception as exc:          # noqa: BLE001
+        await cases.set_draft(case_id, "failed", note=f"the triage crew did not answer ({type(exc).__name__})")
+        return
+    if out.get("outcome") == "pass" and out.get("reply"):
+        await cases.set_draft(case_id, "ready", reply=str(out["reply"]))
+    else:
+        await cases.set_draft(case_id, "staff", note=str(out.get("reason") or "left to staff"))
+
+
+@app.post("/api/ack/{token}/message", summary="A message from the customer's booking page")
+async def booking_page_message(token: str, body: CustomerMessageIn, background: BackgroundTasks):
+    """'Need help with this trip?' (6 Dec 2026). The message becomes a case: Jev sets the
+    light, the urgent button makes it RED and emails the office, and the triage crew drafts a
+    reply for staff to check and send. The link itself proves who is writing."""
+    refusal = await _ack_refusal(token)
+    if refusal:
+        raise refusal
+    summary = await acks.resolve(token)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="That link is not valid.")
+    pickup_at = _ack_pickup(summary)
+    if not acks.link_alive(pickup_at):
+        raise HTTPException(status_code=410, detail="This link has closed. Please WhatsApp us.")
+    text = (body.text or "").strip()
+    if body.urgent and not text:
+        text = URGENT_TEXT
+    if len(text) < 2:
+        raise HTTPException(status_code=422, detail="Please type your message.")
+    role = summary["role"]
+    reference = summary["reference"]
+    if await cases.recent_messages(reference, role, chat.service_now() - timedelta(hours=1)) >= MESSAGES_PER_HOUR:
+        raise HTTPException(status_code=429, detail="Thank you, we have your messages. Please WhatsApp us if it is urgent.")
+
+    details = await acks.get_details(int(summary["booking_id"]), role)
+    phone = (details or {}).get("phone") or None
+    contact = phone or (details or {}).get("email") or None
+
+    result = await run_in_threadpool(triage.triage, text, timeout=triage.BROWSER_TIMEOUT)
+    light = "RED" if body.urgent else result.light
+    reason = ("urgent button on the booking page" if body.urgent
+              else (result.reason if result.available else "booking-page message (triage unavailable)"))
+    case_id = await cases.create_case(
+        origin="ack", light=light, reason=reason[:500],
+        message=f"From the {role}'s booking page: {text}",
+        contact=contact, booking_reference=reference, booking_status=summary.get("status"),
+        intent=result.intent, urgency=result.urgency, mood=result.mood, send_now=result.send_now,
+        open_key=f"msg:{role}:{secrets.token_hex(8)}",
+    )
+    if case_id is None:
+        raise HTTPException(status_code=500, detail="Sorry, that did not go through. Please try again.")
+    if light == "RED":
+        await notify.notify_red(await cases.get_case(case_id))
+    if role == "passenger":
+        await cases.set_draft(case_id, "pending")
+        # The booking reference and the number on it let the crew's clerk open this booking.
+        crew_text = f"Booking {reference}. My phone number is {phone or 'not given'}. {text}"
+        background.add_task(_crew_draft, case_id, crew_text)
+    return {"received": True, "urgent": light == "RED",
+            "message": ("We have alerted our team now." if light == "RED"
+                        else "Thank you. Our team will reply to you.")}
 
 
 @app.post("/api/ack/{token}", response_model=AckResult)
@@ -1778,7 +1871,8 @@ async def admin_cases(request: Request, status: str | None = None):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return CaseList(
-        cases=[CaseOut(**r) for r in rows],
+        cases=[CaseOut(**r, draft_whatsapp=(whatsapp.link_for(r.get("contact"), r["draft_reply"])
+                                             if r.get("draft_reply") else None)) for r in rows],
         last_check=_iso(_last_check_at) if _last_check_at else None,
         last_scheduler_run=await state.get_time(state.LAST_SCHEDULER_RUN),
         scheduler_configured=bool(CHECK_TOKEN),

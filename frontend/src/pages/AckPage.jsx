@@ -227,6 +227,67 @@ function ResponseBox({ token, view, action, onDone }) {
   );
 }
 
+// "Need help with this trip?" (6 Dec 2026): any message, any time the link is open, plus a
+// red urgent button. Each message becomes a case; the urgent one also emails the office.
+function HelpBox({ token, isDriver }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(null);
+
+  const send = async (urgent) => {
+    if (!urgent && text.trim().length < 2) {
+      setError("Please type your message.");
+      return;
+    }
+    setBusy(urgent ? "urgent" : "message");
+    setError("");
+    try {
+      const result = await api.ackMessage(token, { text: text.trim(), urgent });
+      setSent(result);
+      setText("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className="mt-6 border-t border-ink-700/60 pt-5">
+      <p className="text-sm font-semibold text-bone-100">Need help with this trip?</p>
+      <button
+        type="button"
+        onClick={() => send(true)}
+        disabled={Boolean(busy)}
+        className="mt-3 w-full rounded-xl bg-red-600 px-4 py-3.5 text-base font-bold text-white shadow-lg shadow-red-900/40 hover:bg-red-500 disabled:opacity-60"
+      >
+        {busy === "urgent" ? <Spinner className="h-4 w-4" /> : isDriver ? "🚨 Urgent: I need the office now" : "🚨 Urgent: my driver isn't here"}
+      </button>
+      <p className="mt-1.5 text-xs text-bone-500">Alerts our team straight away. Add details below if you can.</p>
+      <label htmlFor="helptext" className="label mt-4">Or send us a message</label>
+      <textarea
+        id="helptext"
+        rows={3}
+        maxLength={1000}
+        className="field"
+        placeholder={isDriver ? "Running late, problem at the pickup…" : "Change the time, add a stop, lost item, feedback…"}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button type="button" onClick={() => send(false)} disabled={Boolean(busy)} className="btn-ghost mt-2 w-full">
+        {busy === "message" ? <Spinner className="h-4 w-4" /> : "Send message"}
+      </button>
+      {sent && (
+        <div className={`mt-3 rounded-lg p-3 text-sm ${sent.urgent ? "border border-red-500/40 bg-red-500/10 text-red-100" : "border border-emerald-500/40 bg-emerald-500/10 text-emerald-100"}`}>
+          {sent.message}
+        </div>
+      )}
+      {error && <div className="mt-2"><Notice kind="error">{error}</Notice></div>}
+    </div>
+  );
+}
+
 function Summary({ view }) {
   return (
     <dl className="mt-5 grid gap-2 text-sm sm:grid-cols-2">
@@ -411,6 +472,8 @@ export default function AckPage() {
 
       <div className="card mt-6 p-6">
         <Summary view={view} />
+
+        <HelpBox token={token} isDriver={isDriver} />
 
         {!closed && (
         <div className="mt-6 border-t border-ink-700/60 pt-5">

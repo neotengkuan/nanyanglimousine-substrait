@@ -57,7 +57,8 @@ ORDER BY CASE light WHEN 'RED' THEN 0 WHEN 'AMBER' THEN 1 ELSE 2 END,
 _COLUMNS = (
     "id, origin, contact, message, booking_reference, conversation_id, intent, "
     "urgency, mood, send_now, light, reason, status, resolved_at, created_at, updated_at, "
-    "booking_status, notify_state, notify_error, reminder_state, reminder_error"
+    "booking_status, notify_state, notify_error, reminder_state, reminder_error, "
+    "draft_reply, draft_state, draft_note"
 )
 
 
@@ -268,3 +269,20 @@ async def prune_resolved(days: int = RETENTION_DAYS) -> int:
         "DELETE FROM cases WHERE status = 'resolved' AND resolved_at < %s",
         (cutoff,),
     )
+
+async def set_draft(case_id: int, state: str, reply: str | None = None, note: str | None = None) -> None:
+    """The triage crew's draft for a customer message (6 Dec 2026)."""
+    await db.execute(
+        "UPDATE cases SET draft_state = %s, draft_reply = %s, draft_note = %s WHERE id = %s",
+        (state, reply, (note or "")[:300] or None, case_id),
+    )
+
+
+async def recent_messages(booking_reference: str, role: str, since: datetime) -> int:
+    """How many booking-page messages this person sent since `since` (a spam brake)."""
+    row = await db.fetch_one(
+        "SELECT COUNT(*) AS n FROM cases WHERE origin = 'ack' AND booking_reference = %s "
+        "AND open_key LIKE %s AND created_at >= %s",
+        (booking_reference, f"msg:{role}:%", since),
+    )
+    return int((row or {}).get("n") or 0)

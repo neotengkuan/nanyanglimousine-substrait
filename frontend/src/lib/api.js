@@ -117,6 +117,8 @@ export const api = {
   ackSubmit: (token, payload) =>
     request(`/ack/${encodeURIComponent(token)}`, { method: "POST", body: payload }),
   ackDetails: (token) => request(`/ack/${encodeURIComponent(token)}/details`),
+  ackMessage: (token, payload) =>
+    request(`/ack/${encodeURIComponent(token)}/message`, { method: "POST", body: payload }),
   ackSaveDetails: (token, payload) =>
     request(`/ack/${encodeURIComponent(token)}/details`, { method: "POST", body: payload }),
 

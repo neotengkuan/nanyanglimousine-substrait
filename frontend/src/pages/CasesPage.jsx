@@ -58,6 +58,46 @@ function StatusSelect({ value, onChange, disabled }) {
 // Opens WhatsApp with the message already typed; staff press Send. Nothing is sent by
 // this app. The link is prepared by the server (reference, pickup, place, driver's ack
 // link), so the browser only opens it.
+// The triage crew's draft reply to a booking-page message (6 Dec 2026): staff read it,
+// then send it by WhatsApp (message typed in, press Send) or copy it into an email.
+function DraftReply({ item }) {
+  const [copied, setCopied] = useState(false);
+  if (item.draft_state === "pending") {
+    return <p className="mt-3 text-xs text-bone-400">Triage crew is drafting a reply… refresh in a minute.</p>;
+  }
+  if (item.draft_state !== "ready") {
+    return (
+      <p className="mt-3 text-xs text-amber-300">
+        No draft reply: {item.draft_note || "left to staff"}. Please reply yourself.
+      </p>
+    );
+  }
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(item.draft_reply);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="mt-3 rounded-lg border border-gold-500/30 bg-gold-500/5 p-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-gold-300">Draft reply · checked by the triage crew</p>
+      <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-bone-100">{item.draft_reply}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {item.draft_whatsapp && (
+          <a href={item.draft_whatsapp} target="_blank" rel="noreferrer" className="btn-ghost !py-1.5 text-xs">
+            WhatsApp this reply
+          </a>
+        )}
+        <button type="button" onClick={copy} className="btn-ghost !py-1.5 text-xs">
+          {copied ? "Copied" : "Copy for email"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function WhatsAppButton({ item, passcode, role = "driver", onAuthError }) {
   const [state, setState] = useState("idle"); // idle | loading | ready | unavailable
   const [link, setLink] = useState(null);
@@ -281,6 +321,8 @@ function CaseRow({ item, passcode, onChanged, onAuthError }) {
             : "Owner email not configured"}
         </p>
       )}
+
+      {item.draft_state && <DraftReply item={item} />}
 
       <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-ink-700/60 pt-3">
         <StatusSelect value={item.status} onChange={change} disabled={busy} />
