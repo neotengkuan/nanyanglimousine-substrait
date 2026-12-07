@@ -2379,6 +2379,12 @@ async def admin_bookings(status: str | None = None, limit: int = 200):
 
 @app.patch("/api/admin/bookings/{booking_id}", response_model=Booking, dependencies=[Depends(require_admin)])
 async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Request):
+    return await _update_booking(booking_id, body, request, "aws")
+
+
+async def _update_booking(booking_id: int, body: StatusUpdate, request: Request, source: str):
+    """A save on the dispatch board, or the same change from Power Automate (flow D,
+    source "dataverse"), which is then not sent back to Power Automate."""
     _require_db()
     sets: list[str] = []
     args: list = []
@@ -2457,7 +2463,37 @@ async def admin_update_booking(booking_id: int, body: StatusUpdate, request: Req
     # Confirmed with a driver: tell the driver and the passenger now, not at T-60.
     await confirmations.send({**dict(row), "booking_id": booking_id},
                              _base_url(request), chat.service_now())
+    # The same change to Dataverse, so Power Automate's flows run too (7 Dec 2026).
+    sync_out.booking_changed_soon(dict(row), source)
     return _row_to_booking(row)
+
+
+class BookingUpdateIn(StatusUpdate):
+    booking_id: str = Field(min_length=3, max_length=60)
+
+
+@app.post("/api/intake/booking-update", summary="A dispatch change made in Power Apps / Dataverse")
+async def intake_booking_update(body: BookingUpdateIn, request: Request,
+                                x_intake_token: str | None = Header(default=None)):
+    """Flow D (7 Dec 2026): a booking confirmed, given a driver or car plate, or cancelled in
+    the Power App. Applied exactly as a save on the dispatch board (so the AWS emails and
+    WhatsApps go too), and not sent back to Power Automate."""
+    expected = os.getenv("INTAKE_TOKEN", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="The intake is not configured. Set INTAKE_TOKEN in the app's settings.")
+    if not x_intake_token or not hmac.compare_digest(x_intake_token, expected):
+        raise HTTPException(status_code=401, detail="Bad or missing intake token.")
+    _require_db()
+    key = body.booking_id.strip()
+    booking = await db.fetch_one(
+        "SELECT id FROM bookings WHERE external_ref = %s OR reference = %s", (key, key.upper()))
+    if booking is None:
+        raise HTTPException(status_code=404, detail="No booking with that ID.")
+    changes = StatusUpdate(**body.model_dump(exclude={"booking_id"}, exclude_unset=True))
+    if body.driver_phone is not None and body.driver_phone.strip().isdigit():
+        # DriverTable keeps mobiles as 65XXXXXXXX: give the booking a +, as staff type it.
+        changes.driver_phone = "+" + body.driver_phone.strip()
+    return await _update_booking(int(booking["id"]), changes, request, "dataverse")
 
 
 # ------------------------------------------------------------------ drivers and offers (4 Dec 2026)
@@ -2633,6 +2669,7 @@ async def offer_answer(token: str, body: OfferIn, request: Request):
             await _stamp_milestones(booking_id)
             row = await db.fetch_one("SELECT * FROM bookings WHERE id = %s", (booking_id,))
             await confirmations.send({**dict(row), "booking_id": booking_id}, _base_url(request), now)
+            sync_out.booking_changed_soon(dict(row))      # and to Dataverse (7 Dec 2026)
         except Exception:                      # noqa: BLE001 — the driver has the job either way
             log.warning("after-accept steps failed for booking %s", booking_id, exc_info=True)
     return await _offer_view(token)

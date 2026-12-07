@@ -157,3 +157,59 @@ def driver_changed_soon(driver: dict, source: str = "aws") -> None:
         asyncio.get_running_loop().create_task(driver_changed(driver, source))
     except RuntimeError:
         log.warning("no event loop: driver %s not copied to Power Automate", driver.get("phone"))
+
+
+# ------------------------------------------------------------------ dispatch changes (7 Dec 2026)
+#
+# A booking confirmed, given a driver (name, phone, email, car plate), started, completed or
+# cancelled on the AWS dispatch board is sent to POWER_AUTOMATE_BOOKING_URL: an HTTP-trigger
+# flow (flow C) that updates the booking row in Dataverse, so Power Automate's own
+# confirmation, placard and reminder flows run as well. The reverse direction is
+# POST /api/intake/booking-update, which flow D calls when the row changes in the Power App.
+# A change that came from Dataverse is not sent back (no loops).
+
+def _mobile(phone) -> str | None:
+    digits = "".join(ch for ch in str(phone or "") if ch.isdigit())
+    return digits or None
+
+
+def booking_payload(row: dict, source: str = "aws") -> dict:
+    """The dispatch state of one booking as Power Automate receives it. Pure.
+
+    `booking_id` is the LBS-... ID (the key in Dataverse); a booking made directly in the
+    booking app has none and sends its NL-... reference instead. Phones go without the +,
+    as DriverTable stores them."""
+    return {
+        "booking_id": row.get("external_ref") or row.get("reference"),
+        "reference": row.get("reference"),
+        "status": row.get("status"),
+        "driver_name": row.get("driver_name"),
+        "driver_mobile": _mobile(row.get("driver_phone")),
+        "driver_email": row.get("driver_email"),
+        "driver_plate": row.get("driver_plate"),
+        "pickup_at": _iso(row.get("pickup_at")),
+        "test_booking": bool(row.get("test_booking")),
+        "source": source,
+    }
+
+
+async def booking_changed(row: dict, source: str = "aws") -> str:
+    """Send one booking's dispatch state to Power Automate. Never raises."""
+    url = (os.environ.get("POWER_AUTOMATE_BOOKING_URL") or "").strip()
+    if not url or source == "dataverse":
+        return "skipped"
+    try:
+        status = await run_in_threadpool(_post, url, {}, booking_payload(row, source))
+        result = "ok" if 200 <= status < 300 else f"error: HTTP {status}"
+    except Exception as exc:   # noqa: BLE001
+        result = f"error: {type(exc).__name__}"
+    if result != "ok":
+        log.warning("dispatch copy to Power Automate failed for %s: %s", row.get("reference"), result)
+    return result
+
+
+def booking_changed_soon(row: dict, source: str = "aws") -> None:
+    try:
+        asyncio.get_running_loop().create_task(booking_changed(row, source))
+    except RuntimeError:
+        log.warning("no event loop: booking %s not copied to Power Automate", row.get("reference"))
