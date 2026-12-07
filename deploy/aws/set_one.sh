@@ -12,11 +12,17 @@ case "$NAME" in *[!A-Z0-9_]*|"") echo "Setting names are capital letters, digits
 read -rsp "Paste the value for $NAME (it stays hidden), then press Enter: " V; echo
 V=$(printf '%s' "$V" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 [ -n "$V" ] || { echo "Nothing was pasted, so nothing changed."; exit 1; }
-# A phone paste can arrive twice (the Paste button plus a long-press paste): keep one copy.
-H=$(( ${#V} / 2 ))
-if [ $(( ${#V} % 2 )) -eq 0 ] && [ "$H" -gt 0 ] && [ "${V:0:$H}" = "${V:$H}" ]; then
-  V=${V:0:$H}; echo "The value was pasted twice; one copy is kept."
-fi
+# A phone paste can arrive two or more times (the Paste button plus a long-press paste):
+# when the value is one piece repeated, keep one copy.
+for N in 2 3 4 5; do
+  if [ $(( ${#V} % N )) -eq 0 ]; then
+    P=${V:0:$(( ${#V} / N ))}; R=""
+    for _ in $(seq "$N"); do R="$R$P"; done
+    if [ -n "$P" ] && [ "$R" = "$V" ]; then
+      V=$P; echo "The value was pasted $N times; one copy is kept."; break
+    fi
+  fi
+done
 if [ "$NAME" = OPENROUTER_API_KEY ] && ! printf '%s' "$V" | grep -Eq '^sk-or-v1-[0-9a-f]{64}$'; then
   echo "That does not look like an OpenRouter key (sk-or-v1- and 64 letters/digits), so nothing changed."; exit 1
 fi
