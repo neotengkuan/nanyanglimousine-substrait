@@ -86,3 +86,20 @@ def test_board_route_has_no_source_parameter():
     import inspect
     import main
     assert "source" not in inspect.signature(main.admin_update_booking).parameters
+
+
+def test_one_flow_address_takes_every_kind(monkeypatch):
+    sent = []
+    monkeypatch.setattr(sync_out, "_post", lambda url, h, body: sent.append((url, body["kind"])) or 200)
+    for k in ("POWER_AUTOMATE_ACK_URL", "POWER_AUTOMATE_BOOKING_URL", "POWER_AUTOMATE_DRIVER_URL",
+              "CHAT_API_URL", "CHAT_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("POWER_AUTOMATE_URL", "https://flow.example/one")
+    asyncio.run(sync_out.booking_changed(ROW))
+    asyncio.run(sync_out.driver_changed({"phone": "+6591234567", "name": "Ah Seng"}))
+    asyncio.run(sync_out.send(sync_out.payload(external_ref="LBS-1", reference="NL-A", role="driver",
+                                               event="ack", at=None)))
+    assert sent == [("https://flow.example/one", "booking"), ("https://flow.example/one", "driver"),
+                    ("https://flow.example/one", "ack")]
+    monkeypatch.setenv("POWER_AUTOMATE_BOOKING_URL", "https://flow.example/c")
+    assert sync_out.power_automate_url("POWER_AUTOMATE_BOOKING_URL") == "https://flow.example/c"

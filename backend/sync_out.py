@@ -34,11 +34,19 @@ EVENTS = ("ack", "arrival", "feedback", "details", "cancel", "unable", "help", "
 TIMEOUT_SECONDS = 8
 
 
+def power_automate_url(specific: str) -> str:
+    """One flow can take everything (7 Dec 2026): POWER_AUTOMATE_URL is used for acknowledgements,
+    dispatch changes and drivers alike, and every body says which it is in "kind". A specific
+    setting (POWER_AUTOMATE_ACK_URL, _BOOKING_URL, _DRIVER_URL), if entered, wins for its kind."""
+    return ((os.environ.get(specific) or "").strip()
+            or (os.environ.get("POWER_AUTOMATE_URL") or "").strip())
+
+
 def targets() -> list[tuple[str, str, dict]]:
     """(name, url, headers) for each partner that is configured. Read on every call so a
     setting changed with set_one.sh takes effect without a code change."""
     out = []
-    pa = (os.environ.get("POWER_AUTOMATE_ACK_URL") or "").strip()
+    pa = power_automate_url("POWER_AUTOMATE_ACK_URL")
     if pa:
         out.append(("power_automate", pa, {}))
     chat_url = (os.environ.get("CHAT_API_URL") or "").strip().rstrip("/")
@@ -63,6 +71,7 @@ def payload(*, external_ref: str | None, reference: str, role: str, event: str,
     DynamoDB; a booking made directly in this app has none, and its `reference` is used.
     """
     return {
+        "kind": "ack",
         "booking_id": external_ref or reference,
         "reference": reference,
         "role": role,
@@ -130,7 +139,7 @@ def driver_payload(driver: dict, source: str = "aws") -> dict:
     `mobile` is the phone without the + (DriverTable stores 65XXXXXXXX), the key the
     Microsoft Form flow already matches on.
     """
-    body = {k: driver.get(k) for k in DRIVER_FIELDS}
+    body = {"kind": "driver", **{k: driver.get(k) for k in DRIVER_FIELDS}}
     body["mobile"] = (driver.get("phone") or "").lstrip("+") or None
     body["updated_at"] = str(driver.get("updated_at") or "") or None
     body["source"] = source
@@ -139,7 +148,7 @@ def driver_payload(driver: dict, source: str = "aws") -> dict:
 
 async def driver_changed(driver: dict, source: str = "aws") -> str:
     """Send one driver to Power Automate. Never raises. Returns "ok", "skipped" or "error: …"."""
-    url = (os.environ.get("POWER_AUTOMATE_DRIVER_URL") or "").strip()
+    url = power_automate_url("POWER_AUTOMATE_DRIVER_URL")
     if not url or source == "dataverse":
         return "skipped"
     try:
@@ -180,6 +189,7 @@ def booking_payload(row: dict, source: str = "aws") -> dict:
     booking app has none and sends its NL-... reference instead. Phones go without the +,
     as DriverTable stores them."""
     return {
+        "kind": "booking",
         "booking_id": row.get("external_ref") or row.get("reference"),
         "reference": row.get("reference"),
         "status": row.get("status"),
@@ -195,7 +205,7 @@ def booking_payload(row: dict, source: str = "aws") -> dict:
 
 async def booking_changed(row: dict, source: str = "aws") -> str:
     """Send one booking's dispatch state to Power Automate. Never raises."""
-    url = (os.environ.get("POWER_AUTOMATE_BOOKING_URL") or "").strip()
+    url = power_automate_url("POWER_AUTOMATE_BOOKING_URL")
     if not url or source == "dataverse":
         return "skipped"
     try:
