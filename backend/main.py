@@ -2472,6 +2472,17 @@ class BookingUpdateIn(StatusUpdate):
     booking_id: str = Field(min_length=3, max_length=60)
 
 
+_DATAVERSE_STATUS = {"pending confirmation": "pending", "pending": "pending", "confirmed": "confirmed",
+                     "in progress": "in_progress", "in_progress": "in_progress", "dispatched": "in_progress",
+                     "on the road": "in_progress", "completed": "completed", "complete": "completed",
+                     "cancelled": "cancelled", "canceled": "cancelled"}
+
+
+def _dataverse_status(word: str | None) -> str | None:
+    """A BookingStatus value from Dataverse as one of the booking app's five, or None."""
+    return _DATAVERSE_STATUS.get(" ".join(str(word or "").replace("_", " ").split()).lower())
+
+
 @app.post("/api/intake/booking-update", summary="A dispatch change made in Power Apps / Dataverse")
 async def intake_booking_update(body: BookingUpdateIn, request: Request,
                                 x_intake_token: str | None = Header(default=None)):
@@ -2489,7 +2500,14 @@ async def intake_booking_update(body: BookingUpdateIn, request: Request,
         "SELECT id FROM bookings WHERE external_ref = %s OR reference = %s", (key, key.upper()))
     if booking is None:
         raise HTTPException(status_code=404, detail="No booking with that ID.")
-    changes = StatusUpdate(**body.model_dump(exclude={"booking_id"}, exclude_unset=True))
+    data = body.model_dump(exclude={"booking_id"}, exclude_unset=True)
+    # Dataverse keeps its own words ("Pending Confirmation", "In Progress"); a word that is not
+    # one of the five is ignored rather than refused, so the flow can send the column as it is.
+    if "status" in data:
+        data["status"] = _dataverse_status(data["status"])
+        if data["status"] is None:
+            data.pop("status")
+    changes = StatusUpdate(**data)
     if body.driver_phone is not None and body.driver_phone.strip().isdigit():
         # DriverTable keeps mobiles as 65XXXXXXXX: give the booking a +, as staff type it.
         changes.driver_phone = "+" + body.driver_phone.strip()

@@ -79,7 +79,7 @@ def test_intake_needs_the_token_and_a_known_booking(intake):
     assert client.post("/api/intake/booking-update", headers={"X-Intake-Token": "tok"},
                        json={"booking_id": "LBS-9"}).status_code == 404
     assert client.post("/api/intake/booking-update", headers={"X-Intake-Token": "tok"},
-                       json={"booking_id": "LBS-1", "status": "flying"}).status_code in (200, 422)
+                       json={"booking_id": "LBS-1", "status": "flying"}).status_code == 200
 
 
 def test_board_route_has_no_source_parameter():
@@ -103,3 +103,15 @@ def test_one_flow_address_takes_every_kind(monkeypatch):
                     ("https://flow.example/one", "ack")]
     monkeypatch.setenv("POWER_AUTOMATE_BOOKING_URL", "https://flow.example/c")
     assert sync_out.power_automate_url("POWER_AUTOMATE_BOOKING_URL") == "https://flow.example/c"
+
+
+def test_dataverse_words_are_understood(intake):
+    client, calls = intake
+    for word, want in (("Pending Confirmation", "pending"), ("In Progress", "in_progress"),
+                       ("Confirmed", "confirmed"), ("Cancelled", "cancelled")):
+        client.post("/api/intake/booking-update", headers={"X-Intake-Token": "tok"},
+                    json={"booking_id": "LBS-1", "status": word})
+        assert calls[-1][1]["status"] == want
+    r = client.post("/api/intake/booking-update", headers={"X-Intake-Token": "tok"},
+                    json={"booking_id": "LBS-1", "status": "", "driver_name": "Ah Seng"})
+    assert r.status_code == 200 and "status" not in calls[-1][1]
