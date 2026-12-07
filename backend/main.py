@@ -35,6 +35,7 @@ import acks
 import confirmations
 import drivers
 import offers
+import placard
 import results
 import cases
 import cases_ack
@@ -1096,6 +1097,28 @@ async def get_acknowledgement(token: str):
         rated_at=summary.get("rated_at"),
         response=summary.get("response"),
         responded_at=summary.get("responded_at"),
+    )
+
+
+@app.get("/api/ack/{token}/placard", summary="The driver's Meet & Greet placard (a printable page)")
+async def get_placard(token: str):
+    """The passenger's name, large, for the arrival hall. Driver links only; closes with the link."""
+    from fastapi.responses import HTMLResponse
+
+    _require_db()
+    refusal = await _ack_refusal(token)
+    if refusal is not None:
+        raise refusal
+    summary = await acks.resolve(token)
+    if summary is None or summary.get("role") != "driver":
+        raise HTTPException(status_code=404, detail="That link is not valid.")
+    if not acks.link_alive(_ack_pickup(summary)):
+        raise HTTPException(status_code=410, detail="This link has expired. It closes 7 days after pickup.")
+    row = await db.fetch_one("SELECT customer_name FROM bookings WHERE id = %s",
+                             (summary["booking_id"],))
+    return HTMLResponse(
+        placard.page((row or {}).get("customer_name"), summary.get("reference"), summary.get("flight_number")),
+        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"},
     )
 
 

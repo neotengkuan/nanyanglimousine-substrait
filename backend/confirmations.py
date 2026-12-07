@@ -29,6 +29,7 @@ from starlette.concurrency import run_in_threadpool
 import acks
 import db
 import notify
+import placard
 import reminder_log
 import reminders
 import whatsapp
@@ -103,6 +104,8 @@ def body(booking: dict, role: str, link: str, driver_update: bool = False) -> st
         driver_phone = _contact(booking, "driver", "phone")
         head = ("Your driver is confirmed." if driver_update else "Your booking is confirmed.")
         extra = [f"Driver phone: {driver_phone}"] if driver_phone else []
+        if booking.get("meet_and_greet"):
+            extra.append(MEET_PASSENGER)
         action = ("Your booking page, where you can acknowledge the trip and update your "
                   f"details:\n{link}")
         close = ("We will remind you 60 and 15 minutes before pickup. If anything changes, "
@@ -115,12 +118,20 @@ def body(booking: dict, role: str, link: str, driver_update: bool = False) -> st
         notes = driver_notes(booking.get("notes"))
         if notes:
             extra.append(f"Notes: {notes}")
+        if booking.get("meet_and_greet"):
+            extra += ["", MEET_DRIVER, placard.link_from_ack(link)]
         action = f"Please acknowledge the job here:\n{link}"
         close = ("You will get a reminder 60 and 15 minutes before pickup. If you cannot do "
                  "this job, press \"I can't do this job\" on the page above.")
     return "\n".join([head, "", *lines, *extra, "", action, "",
                       reminders._details_line(link, role).strip(), "", close, "",
                       "— Nanyang Limousine", ""])
+
+
+MEET_PASSENGER = ("Meet & Greet: your driver will wait in the arrival hall, just outside the "
+                  "luggage belt, holding a placard with your name.")
+MEET_DRIVER = ("Meet & Greet: wait in the arrival hall just outside the luggage belt with the "
+               "passenger's name placard. Open it on your phone (turn it sideways) or print it:")
 
 
 def subject(booking: dict, role: str, driver_update: bool = False) -> str:
@@ -192,6 +203,10 @@ def whatsapp_text(booking: dict, role: str, link: str, driver_update: bool = Fal
             who.append(f"Passenger phone: {_contact(booking, 'passenger', 'phone')}")
         if booking.get("flight_number"):
             who.append(f"Flight: {booking['flight_number']}")
+        if booking.get("meet_and_greet"):
+            who.append(f"Meet & Greet placard: {placard.link_from_ack(link)}")
+    if role == "passenger" and booking.get("meet_and_greet"):
+        who.append("Meet & Greet: your driver will hold a placard with your name in the arrival hall.")
     return "\n".join([
         f"Nanyang Limousine — booking {booking.get('reference') or ''}",
         first,
