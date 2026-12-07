@@ -1418,7 +1418,7 @@ async def intake_ack(body: AckEventIn, x_intake_token: str | None = Header(defau
     expected = os.getenv("INTAKE_TOKEN", "")
     if not expected:
         raise HTTPException(status_code=503, detail="The intake is not configured. Set INTAKE_TOKEN in the app's settings.")
-    if not x_intake_token or not hmac.compare_digest(x_intake_token, expected):
+    if not _intake_token_ok(x_intake_token, expected):
         raise HTTPException(status_code=401, detail="Bad or missing intake token.")
     _require_db()
     key = body.booking_id.strip()
@@ -2468,6 +2468,14 @@ async def _update_booking(booking_id: int, body: StatusUpdate, request: Request,
     return _row_to_booking(row)
 
 
+def _intake_token_ok(given: str | None, expected: str) -> bool:
+    """The token as Power Automate sends it, minus any spaces or line breaks a phone copy
+    added (7 Dec 2026: a token pasted into a flow header arrived wrapped). Tokens never
+    contain whitespace, so removing it cannot make a wrong token right."""
+    cleaned = "".join(str(given or "").split())
+    return bool(cleaned) and hmac.compare_digest(cleaned, "".join(expected.split()))
+
+
 class BookingUpdateIn(StatusUpdate):
     booking_id: str = Field(min_length=3, max_length=60)
 
@@ -2492,7 +2500,7 @@ async def intake_booking_update(body: BookingUpdateIn, request: Request,
     expected = os.getenv("INTAKE_TOKEN", "")
     if not expected:
         raise HTTPException(status_code=503, detail="The intake is not configured. Set INTAKE_TOKEN in the app's settings.")
-    if not x_intake_token or not hmac.compare_digest(x_intake_token, expected):
+    if not _intake_token_ok(x_intake_token, expected):
         raise HTTPException(status_code=401, detail="Bad or missing intake token.")
     _require_db()
     key = body.booking_id.strip()
@@ -2609,7 +2617,7 @@ async def intake_driver(body: DriverIn, x_intake_token: str | None = Header(defa
     expected = os.getenv("INTAKE_TOKEN", "")
     if not expected:
         raise HTTPException(status_code=503, detail="The intake is not configured. Set INTAKE_TOKEN.")
-    if not x_intake_token or not hmac.compare_digest(x_intake_token, expected):
+    if not _intake_token_ok(x_intake_token, expected):
         raise HTTPException(status_code=401, detail="Bad or missing intake token.")
     if not body.phone:
         raise HTTPException(status_code=422, detail="A driver from Dataverse needs a phone.")

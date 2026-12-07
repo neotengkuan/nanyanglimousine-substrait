@@ -250,7 +250,9 @@ def _new_reference() -> str:
 
 
 def _token_ok(given: str | None, expected: str) -> bool:
-    return bool(given) and hmac.compare_digest(given.encode("utf-8"), expected.encode("utf-8"))
+    """Spaces or line breaks a phone copy added are ignored (tokens never contain any)."""
+    cleaned = "".join(str(given or "").split())
+    return bool(cleaned) and hmac.compare_digest(cleaned.encode("utf-8"), "".join(expected.split()).encode("utf-8"))
 
 
 INSERT_SQL = """

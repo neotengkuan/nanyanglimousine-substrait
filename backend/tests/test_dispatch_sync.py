@@ -115,3 +115,12 @@ def test_dataverse_words_are_understood(intake):
     r = client.post("/api/intake/booking-update", headers={"X-Intake-Token": "tok"},
                     json={"booking_id": "LBS-1", "status": "", "driver_name": "Ah Seng"})
     assert r.status_code == 200 and "status" not in calls[-1][1]
+
+
+def test_token_with_a_wrapped_line_is_accepted(intake):
+    client, calls = intake
+    r = client.post("/api/intake/booking-update", headers={"X-Intake-Token": " t o\tk "},
+                    json={"booking_id": "LBS-1", "driver_name": "Ah Seng"})
+    assert r.status_code == 200
+    assert client.post("/api/intake/booking-update", headers={"X-Intake-Token": "tokx"},
+                       json={"booking_id": "LBS-1"}).status_code == 401
