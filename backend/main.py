@@ -2514,6 +2514,17 @@ def _dataverse_status(word: str | None) -> str | None:
     return _DATAVERSE_STATUS.get(" ".join(str(word or "").replace("_", " ").split()).lower())
 
 
+_STATUS_ORDER = {"pending": 0, "confirmed": 1, "in_progress": 2, "completed": 3}
+
+
+def _status_moves_forward(now: str | None, new: str) -> bool:
+    """8 Dec 2026: a status from Dataverse only moves a booking forward (or cancels it). A late
+    echo of an older change, such as "Pending Confirmation" arriving after Confirm, is ignored."""
+    if new == "cancelled" or now not in _STATUS_ORDER or new not in _STATUS_ORDER:
+        return new != now
+    return _STATUS_ORDER[new] > _STATUS_ORDER[now]
+
+
 @app.post("/api/intake/booking-update", summary="A dispatch change made in Power Apps / Dataverse")
 async def intake_booking_update(body: BookingUpdateIn, request: Request,
                                 x_intake_token: str | None = Header(default=None)):
@@ -2528,7 +2539,7 @@ async def intake_booking_update(body: BookingUpdateIn, request: Request,
     _require_db()
     key = body.booking_id.strip()
     booking = await db.fetch_one(
-        "SELECT id FROM bookings WHERE external_ref = %s OR reference = %s", (key, key.upper()))
+        "SELECT id, status FROM bookings WHERE external_ref = %s OR reference = %s", (key, key.upper()))
     if booking is None:
         raise HTTPException(status_code=404, detail="No booking with that ID.")
     data = body.model_dump(exclude={"booking_id"}, exclude_unset=True)
@@ -2536,8 +2547,16 @@ async def intake_booking_update(body: BookingUpdateIn, request: Request,
     # one of the five is ignored rather than refused, so the flow can send the column as it is.
     if "status" in data:
         data["status"] = _dataverse_status(data["status"])
-        if data["status"] is None:
+        if data["status"] is None or not _status_moves_forward(booking.get("status"), data["status"]):
             data.pop("status")
+    # 8 Dec 2026: an empty column in Dataverse never wipes what the dispatch board holds. The
+    # flow fires on every change to the row, often before AWS's own copy has reached it.
+    for field in ("driver_name", "driver_phone", "driver_email", "driver_plate"):
+        if field in data and not (data[field] or "").strip():
+            data.pop(field)
+    if not data:
+        row = await db.fetch_one("SELECT * FROM bookings WHERE id = %s", (booking["id"],))
+        return _row_to_booking(row)
     changes = StatusUpdate(**data)
     if body.driver_phone is not None and body.driver_phone.strip().isdigit():
         # DriverTable keeps mobiles as 65XXXXXXXX: give the booking a +, as staff type it.

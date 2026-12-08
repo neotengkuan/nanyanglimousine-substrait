@@ -124,3 +124,15 @@ def test_token_with_a_wrapped_line_is_accepted(intake):
     assert r.status_code == 200
     assert client.post("/api/intake/booking-update", headers={"X-Intake-Token": "tokx"},
                        json={"booking_id": "LBS-1"}).status_code == 401
+
+
+def test_dataverse_status_only_moves_forward():
+    """8 Dec 2026: a late "Pending Confirmation" echo after Confirm no longer undoes it."""
+    import main
+    assert not main._status_moves_forward("confirmed", "pending")
+    assert not main._status_moves_forward("in_progress", "confirmed")
+    assert not main._status_moves_forward("in_progress", "in_progress")
+    assert main._status_moves_forward("pending", "confirmed")
+    assert main._status_moves_forward("confirmed", "completed")
+    assert main._status_moves_forward("in_progress", "cancelled")
+    assert not main._status_moves_forward("cancelled", "cancelled")
