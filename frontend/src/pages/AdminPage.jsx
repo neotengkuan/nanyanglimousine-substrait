@@ -48,7 +48,18 @@ function BookingRow({ booking, passcode, onUpdated, onAuthError }) {
   const move = (to) => {
     const question = CONFIRM_MOVE[to];
     if (question && !window.confirm(question.replace("{ref}", booking.reference))) return;
-    patch({ status: to });
+    // 8 Dec 2026: driver details typed but not saved go with the status, in the same save, so
+    // Confirm or Dispatch never leaves them behind (the emails and Power Automate need them).
+    patch({ status: to, ...unsavedDriver() });
+  };
+
+  const unsavedDriver = () => {
+    const out = {};
+    if (driver !== (booking.driver_name || "")) out.driver_name = driver;
+    if (driverPhone !== (booking.driver_phone || "")) out.driver_phone = driverPhone;
+    if (driverEmail !== (booking.driver_email || "")) out.driver_email = driverEmail;
+    if (driverPlate !== (booking.driver_plate || "")) out.driver_plate = driverPlate;
+    return out;
   };
 
   const next = NEXT_ACTION[booking.status];
