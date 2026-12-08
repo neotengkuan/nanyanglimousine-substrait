@@ -249,3 +249,27 @@ def test_addresses_go_out_in_small_letters():
     import notify
     assert notify.plain_address(" Darrenneotk@Gmail.com ") == "darrenneotk@gmail.com"
     assert notify.plain_address("A@x.com, B@y.com") == "a@x.com,b@y.com"
+
+
+def test_port_587_uses_starttls(monkeypatch):
+    """8 Dec 2026: DreamHost mail (smtp.dreamhost.com:587, STARTTLS) as the sender after SES."""
+    import smtplib
+    from email.message import EmailMessage
+    import notify
+    calls = []
+
+    class Fake:
+        def __init__(self, host, port, timeout=None): calls.append(("open", host, port))
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def starttls(self): calls.append("starttls")
+        def login(self, u, p): calls.append("login")
+        def send_message(self, m): calls.append(("to", m["To"]))
+
+    monkeypatch.setattr(smtplib, "SMTP", Fake)
+    for k, v in {"MAIL_SMTP_HOST": "smtp.dreamhost.com", "MAIL_SMTP_PORT": "587", "MAIL_SMTP_USER": "bookings@x.com",
+                 "MAIL_SMTP_PASSWORD": "pw", "MAIL_FROM": "bookings@x.com"}.items():
+        monkeypatch.setenv(k, v)
+    m = EmailMessage(); m["To"] = "A@B.com"; m.set_content("hi")
+    notify._send("bookings@x.com", "pw", m)
+    assert calls == [("open", "smtp.dreamhost.com", 587), "starttls", "login", ("to", "a@b.com")]

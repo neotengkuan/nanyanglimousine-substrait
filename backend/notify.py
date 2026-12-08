@@ -155,6 +155,13 @@ def _send(owner: str, password: str, message: EmailMessage) -> None:
         reply_to = (os.getenv("MAIL_REPLY_TO") or "").strip()
         if reply_to and "Reply-To" not in message:
             message["Reply-To"] = reply_to
+        if ses["port"] == 587:
+            # 8 Dec 2026: DreamHost's own mail server (smtp.dreamhost.com) takes 587 with STARTTLS.
+            with smtplib.SMTP(ses["host"], 587, timeout=TIMEOUT) as smtp:
+                smtp.starttls()
+                smtp.login(ses["user"], ses["password"])
+                smtp.send_message(message)
+            return
         with smtplib.SMTP_SSL(ses["host"], ses["port"], timeout=TIMEOUT) as smtp:
             smtp.login(ses["user"], ses["password"])
             smtp.send_message(message)
