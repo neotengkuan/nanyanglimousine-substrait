@@ -2556,7 +2556,7 @@ async def intake_booking_update(body: BookingUpdateIn, request: Request,
             data.pop(field)
     if not data:
         row = await db.fetch_one("SELECT * FROM bookings WHERE id = %s", (booking["id"],))
-        return _row_to_booking(row)
+        return _row_to_booking(row) if row else {"id": booking["id"], "unchanged": True}
     changes = StatusUpdate(**data)
     if body.driver_phone is not None and body.driver_phone.strip().isdigit():
         # DriverTable keeps mobiles as 65XXXXXXXX: give the booking a +, as staff type it.
