@@ -242,3 +242,10 @@ def test_redaction_truncates_after_masking_not_before():
     out = notify._redact("x" * 290 + password, password)
     assert "abcd" not in out
     assert len(out) <= 300
+
+
+def test_addresses_go_out_in_small_letters():
+    """8 Dec 2026: SES refused Darrenneotk@gmail.com although darrenneotk@gmail.com is verified."""
+    import notify
+    assert notify.plain_address(" Darrenneotk@Gmail.com ") == "darrenneotk@gmail.com"
+    assert notify.plain_address("A@x.com, B@y.com") == "a@x.com,b@y.com"

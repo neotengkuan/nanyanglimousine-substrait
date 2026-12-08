@@ -138,7 +138,18 @@ def _redact(text: str, secret: str | None) -> str:
     return text[:300]
 
 
+def plain_address(address: str) -> str:
+    """8 Dec 2026: an address as Amazon SES checks it. SES compares verified addresses letter
+    for letter, so "Darrenneotk@gmail.com" was refused although darrenneotk@gmail.com is
+    verified. Mailboxes ignore case in practice, so every address goes out in small letters."""
+    return ",".join(part.strip().lower() for part in str(address or "").split(",") if part.strip())
+
+
 def _send(owner: str, password: str, message: EmailMessage) -> None:
+    if message.get("To"):
+        to = plain_address(message["To"])
+        del message["To"]
+        message["To"] = to
     ses = _ses()
     if ses:
         reply_to = (os.getenv("MAIL_REPLY_TO") or "").strip()

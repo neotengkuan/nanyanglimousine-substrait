@@ -2424,7 +2424,7 @@ async def _update_booking(booking_id: int, body: StatusUpdate, request: Request,
         args.append(body.driver_phone.strip() or None)
     if body.driver_email is not None:
         sets.append("driver_email = %s")
-        args.append(body.driver_email.strip() or None)
+        args.append(body.driver_email.strip().lower() or None)
     if body.driver_plate is not None:
         sets.append("driver_plate = %s")
         args.append(re.sub(r"\s+", "", body.driver_plate).upper() or None)
