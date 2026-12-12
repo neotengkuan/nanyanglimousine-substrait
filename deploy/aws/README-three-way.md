@@ -68,6 +68,9 @@ database (401 without the token, 201 on first send, 200 on a repeat, 422 for an 
 ## Known limits
 
 - While sending the copies, the customer's confirmation can take up to about 3 seconds longer per copy.
-- A copy that fails is logged in the web server's error log and is not retried. Dataverse stays the complete record.
+- Since bridge 0.7.0 (12 December 2026), the copy for the booking app waits on a list and is sent again every
+  5 minutes for 24 hours until the booking app confirms it; this is safe because the booking app keeps one booking
+  per LBS- ID. Tools → Nanyang check shows any copy still waiting or given up. The copy to the AWS chatbot is not
+  retried, because its route also sends emails. Dataverse stays the complete record.
 - The dispatch board page does not yet show the new columns separately; it shows them through `notes`.
 - The AWS chatbot's own email for each copy is still labelled as the course demo.
