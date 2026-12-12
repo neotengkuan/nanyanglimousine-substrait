@@ -7,7 +7,7 @@ passenger and driver their emails and ready-to-send WhatsApp messages, tracks wh
 acknowledged the trip, raises an alert when a pickup is at risk, and keeps Microsoft Power
 Automate in step in both directions.
 
-Built by Neo Teng Kuan, owner of Nanyang Limousine, with Claude as the coding assistant. It
+Built by [Neo Teng Kuan](https://github.com/neotengkuan), owner of Nanyang Limousine, with Claude as the coding assistant. It
 started on the Substrait platform during the NTU PaCE data science course and now runs on
 Amazon Web Services (AWS).
 
