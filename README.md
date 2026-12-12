@@ -1,231 +1,123 @@
-# Nanyang Limousine
+# Nanyang Limousine booking and dispatch app
 
-Booking and dispatch for a chauffeured car service in Singapore. See `CLAUDE.md`
-for the deployment contract; this file covers the triage script and the staff case
-queue.
+The back office of [Nanyang Limousine](https://nanyanglimousine.com), a chauffeured limousine
+service in Singapore. Customers book on the website, by AI (artificial intelligence) chat or by
+voice. Every booking lands here: staff confirm it and assign a driver, the app sends the
+passenger and driver their emails and ready-to-send WhatsApp messages, tracks who has
+acknowledged the trip, raises an alert when a pickup is at risk, and keeps Microsoft Power
+Automate in step in both directions.
 
-## `scripts/limo_jev.py` — customer message triage
+Built by Neo Teng Kuan, owner of Nanyang Limousine, with Claude as the coding assistant. It
+started on the Substrait platform during the NTU PaCE data science course and now runs on
+Amazon Web Services (AWS).
 
-Asks TypeSafe's Jev four typed questions about one customer message (chat, WhatsApp
-or email) in a single request — `intent`, `urgency`, `mood` and `send_now` — then
-turns the answers into a traffic light for the dispatcher. Standard library only;
-the API key is read from `TYPESAFE_API_KEY` and never stored in the repo.
+## Try it yourself
 
-### Traffic-light rules
+These pages are open to anyone:
 
-| Light | When | What happens |
-| --- | --- | --- |
-| **RED** | urgency ≥ 3.5, or mood ≥ 1.5, or intent is `complaint` | staff now |
-| **AMBER** | urgency confidence < 0.70 while urgency ≥ 2.5 | staff check |
-| | intent confidence < 0.70 while `p(complaint)` ≥ 0.25 | staff check |
-| | `send_now` in 0.30–0.80 **and** a booking draft exists | staff check |
-| | `send_now` ≥ 0.80 **but no draft** | staff check |
-| **GREEN** | everything else | chatbot can handle |
+| Link | What you can try |
+|---|---|
+| [nanyanglimousine.com](https://nanyanglimousine.com) | The main website. Open the AI chat (bottom right) and ask for a fare, a cross-border trip to Malaysia or a booking, in English or Mandarin. The **Voice** box (middle of the left edge) lets you choose a voice; "Fast voice (Gemini realtime)" fills the booking form as you speak. |
+| [book.nanyanglimousine.com](https://book.nanyanglimousine.com) | This app: the fleet, an instant fare estimate and the booking form. |
+| [book.nanyanglimousine.com/chat](https://book.nanyanglimousine.com/chat) | This app's own AI booking chat. |
+| [book.nanyanglimousine.com/cross-border](https://book.nanyanglimousine.com/cross-border) | Cross-border trips to Malaysia. |
+| [book.nanyanglimousine.com/track](https://book.nanyanglimousine.com/track) | Track a booking by its reference (NL-…) or the website chat's booking ID (LBS-…). |
+| [AI booking assistant on AWS](https://ogxitxutu2.execute-api.us-east-1.amazonaws.com/?chat=open) | The AWS version of the chatbot (AWS Lambda), with its own price engine. |
+| [github.com/neotengkuan/jev-triage](https://github.com/neotengkuan/jev-triage) | The triage crew's code: two AI agents that draft replies to customers' messages after a booking. |
 
-Confidence of answers that don't drive an action is ignored: mood is never gated,
-urgency only once it is high enough to change what staff do, and intent only when
-the message could still be a complaint. A Noul answer carries no confidence, so
-`send_now` is never confidence-gated.
+Please don't send bookings you don't mean: they reach real staff.
 
-**Send a booking only when `send_now` ≥ 0.80 AND a complete booking draft exists.**
-With no draft there is nothing to send, so an unsettled `send_now` is GREEN and the
-chatbot keeps collecting details, worded by intent (`answer the fare question`,
-`log the lost item for staff follow-up`, `update the booking details`, `check
-dispatch and tell the customer where the driver is`, or `continue collecting details`).
+**Staff only** (behind a passcode or login): the dispatch board (`/admin`), the case queue
+(`/admin/cases`), the driver register (`/admin/drivers`), the Results page (`/admin/results`)
+and the triage crew at crew.nanyanglimousine.com. Passengers and drivers reach their own trip
+through private links (`/ack/…`, `/offer/…`, `/driver/…`) that only work with the token in the
+link.
 
-### Test results
+## How it fits together
 
-Last run against the live API, 2026-11-24 — full output in
-`results/jev_triage_2026-11-24.txt`:
-
-**8 GREEN, 1 AMBER, 2 RED** of 11 English and Chinese messages.
-
-- The 2 RED are the stranded passenger (`driver_status`, urgency 4.0) and the late
-  driver with a threat to complain (`complaint`, urgency 4.0 + mood 2.0).
-- The 1 AMBER is a lone `发送` with nothing drafted: the customer says send, but there
-  is no booking to send.
-- Both drafted confirmations (`Yes please send it`, `发送`) go GREEN and send.
-
-### Running it
-
-The key is typed at a hidden prompt, so it never appears in the terminal, your shell
-history, or a file:
-
-```sh
-read -rs -p "TypeSafe key: " TYPESAFE_API_KEY && export TYPESAFE_API_KEY && echo
-python3 scripts/limo_jev.py                            # the 11 built-in tests
-python3 scripts/limo_jev.py --message "发送"            # one message
-python3 scripts/limo_jev.py --message "发送" --draft    # one message, draft ready
+```mermaid
+flowchart LR
+    C([Customer]) --> W["nanyanglimousine.com<br/>WordPress, PHP AI chat and voice"]
+    C --> B["book.nanyanglimousine.com<br/>this app"]
+    W -- "every booking" --> B
+    W -- "every booking" --> PA["Microsoft Power Automate<br/>and Dataverse"]
+    W -- "booking copy" --> L["AWS chatbot<br/>Lambda and DynamoDB"]
+    B -- "dispatch changes" --> PA
+    PA -- "Power App changes" --> B
+    B -- "acknowledgement copies" --> L
+    B -- "drafts for customer messages" --> T["Triage crew<br/>crew.nanyanglimousine.com"]
+    T -- "live fares" --> L
+    B -- "email and WhatsApp" --> P([Passenger and driver])
 ```
 
-All question wording and thresholds sit at the top of `scripts/limo_jev.py` for
-review.
-## The staff case queue (`/admin/cases`)
+The website (WordPress on DreamHost) is where customers book. This app is where staff run
+the trip. Power Automate runs a second back office in parallel, and the two stay in step: a
+save on the dispatch board updates Dataverse, and a change in the Power App reaches the
+dispatch board. A late or empty echo from Dataverse never moves a booking backwards or
+wipes a driver.
 
-One page for everything that needs a person, RED first. Behind the same
-`ADMIN_PASSCODE` as the dispatch board (unlocking one unlocks the other).
+## What it does
 
-### What creates a case
+**For passengers**
+- Booking form with the fleet and an instant fare estimate; cross-border trips to Malaysia.
+- Emails at each step, each with a WhatsApp twin that staff send with one press: booking
+  received, booking confirmed (driver to follow), your driver (name, phone, car plate),
+  reminders before pickup, the driver's arrival, and a rating after the trip.
+- A private booking page to acknowledge the trip, update their details, and ask for help, with
+  a red **urgent** button that goes straight to staff.
+- Meet & Greet: the passenger is told the driver will hold a name placard.
 
-| Origin | Created when | Stored if triage is unavailable? |
-| --- | --- | --- |
-| `chat` | a `/chat` message triages AMBER or RED | **no** — nothing is stored |
-| `ack` | feedback on an acknowledgement link triages AMBER or RED | yes, as AMBER |
-| `check` | a booking is about to need a person (below) | n/a — never calls Jev |
-| `whatsapp` / `email` / `phone` | staff logs it with "New case" | yes, as AMBER |
+**For drivers**
+- A driver register with each driver's own preferences (gender, smoking, car and so on).
+- Job offers in rounds to the drivers who fit the booking; the first to accept gets the job.
+- The job email with an acknowledgement link, an "I've arrived" button from 30 minutes before
+  pickup, and a printable Meet & Greet placard with the passenger's name.
 
-Chat triage runs **alongside** the reply, and now shapes it in one narrow case. The Jev
-call is blocking (`urllib`), so it always runs in a threadpool — never on the event loop;
-`tests/test_chat_latency.py` starts a real server to prove it, and to prove the turn costs
-about `max(jev, chat)` rather than their sum.
+**For staff**
+- **Dispatch board:** confirm, assign the driver and car plate, start the trip, complete it;
+  see whether each email was sent, failed (with the reason) or not sent, and resend it.
+  Driver details typed but not yet saved go with the status change, so they are never left
+  behind.
+- **Case queue:** everything that needs a person, RED first. Cases come from chat messages,
+  feedback, staff and an automatic check every 5 minutes (no driver, not confirmed, not
+  acknowledged, no arrival), with WhatsApp buttons for the driver and passenger.
+- **Triage:** customer messages are sorted by Jev (from TypeSafe) into RED (staff now), AMBER
+  (staff check) or GREEN (the chatbot can handle it); messages from a booking page get a
+  reply drafted by the triage crew.
+- **Results page:** measured from real bookings, with test bookings left out.
 
-**Changed 2026-11-25.** Until then triage ran behind the reply and changed nothing. The
-request then made the reply depend on the triage outcome, so the Jev call is now started
-beside the chat model and awaited before the reply is returned. The rule that survives:
-if triage is unavailable, the reply is exactly the assistant's — nothing is added, and no
-case is raised.
+## Under the hood
 
-### Asking for contact details
+| Part | Technology |
+|---|---|
+| Backend | Python, FastAPI (25 modules in `backend/`) |
+| Frontend | React with Vite (`frontend/`) |
+| Database | MySQL; every change to its tables is a Flyway migration in `backend/resources/db/migration/` |
+| AI | OpenRouter for the booking chat, Jev (TypeSafe) for triage, the AWS chatbot's price engine for fares |
+| Email | any SMTP (Simple Mail Transfer Protocol) mail server, chosen in the server's settings |
+| Hosting | AWS Lightsail server running Docker Compose, with Caddy in front for HTTPS (secure web) |
+| Updates | the server checks GitHub every 5 minutes and rebuilds itself when `main` changes (`deploy/aws/sync.sh`) |
 
-When a chat message raises an AMBER or RED case with **no booking reference and no phone
-number**, the reply keeps the assistant's answer and appends a short apology asking for
-the booking reference or the mobile number the booking was made with, and gives the office
-number from `knowledge.json` (+65 9619 1711). Nothing is asked when the case already has a
-reference or a number, when the message was GREEN, or when triage was unavailable.
+**Tests:** 569 automatic tests (`backend/tests/`). They run without any real AI service,
+email server or Power Automate: stand-ins answer in their place, so the tests check the app's
+own logic.
 
-A **later message in the same conversation** that carries a reference or a number updates
-that case instead of raising a new one:
+```sh
+cd backend && python -m pytest tests -q
+```
 
-* a reference is linked only if that booking exists — a typo is ignored rather than shown
-  to staff;
-* a number is stored as the case's contact and, by the same rule the chat uses to
-  recognise a returning customer, linked to the most recent booking made with it;
-* updates only ever fill in, never clear — and a case staff have resolved is left alone.
+**Secrets:** none are in this repository. Keys, tokens and passwords live only in the
+server's settings and are entered at a hidden prompt (`deploy/aws/set_one.sh`). Customer data
+never leaves the server's database; the bookings in the tests are made up.
 
-The queue shows `Contact: none yet` on a case with no details, becoming `No contact given`
-once 30 minutes have passed without any.
+## In this repository
 
-An **unavailable triage** (no `TYPESAFE_API_KEY`, or a failed call) is the reason for that
-split. Chat stores nothing, because a message nobody could judge is not evidence that a
-person is needed and a queue full of guesses is worse than an empty one. A case someone
-typed in, or feedback left on a link, *is* a request to be looked at, so it is kept as
-AMBER with the reason `triage unavailable`. With no key at all, every message is chat-only
-and the queue stays empty; the page says so.
-
-### The acknowledgement check
-
-Four rules, all **before pickup**, one RED case per booking and rule (deduped by a unique
-key, so re-running adds nothing):
-
-| Rule | When | Why it exists |
-| --- | --- | --- |
-| **no driver assigned** | pickup in the next 60 minutes, no driver on the booking | nothing else matters if nobody is driving, and the reminder has no one to go to |
-| **booking not confirmed** | pickup in the next 60 minutes, driver assigned, status still `pending` | a trip about to run that the office never confirmed |
-| **missing acknowledgement** | pickup in the next 45 minutes (a 15-minute grace after the request), driver's or passenger's acknowledgement missing | nobody has said they have the trip |
-| **no arrival** | pickup time reached, no "I've arrived" from the driver (a 15-minute grace after the request) | a separate fact from acknowledging, which is why it is a second button |
-
-Only the last two email anyone, and only to people who still owe an action. "No driver"
-has nobody to write to — that is the whole problem — and a pending booking is the office's
-own job, not the customer's. The queue shows each case's booking status, so a
-"no driver" case against a `pending` trip is visible at a glance.
-
-**Asking and escalating are separate events.** The request goes out at T−60 or T−15; the
-case opens a grace period later. A driver who is busy for ten minutes should not put a RED
-case in front of staff, so nothing is flagged between T−60 and T−45 (acknowledgement) or
-between T−15 and pickup (arrival). The two are decided independently — `reminders_due` for
-the request, `rules_for` for the case — and the reminder's outcome is kept in
-`booking_reminders` (one row per booking and kind, which is also the once-only lock) rather
-than on a case that does not exist yet. When the case opens it inherits any recorded
-failure.
-
-**Running it.** Substrait has no cron in the manifest and the app is a single container,
-so there are three triggers, all calling the same check:
-
-| Trigger | Auth | Notes |
-| --- | --- | --- |
-| `POST /api/cases/run-check` | `X-Check-Token: <CHECK_TOKEN>` | The scheduler’s entry point — point an EventBridge rule (or any cron) at it every 5 minutes. Ignores the request body, so EventBridge’s envelope is accepted as-is. |
-| opening `/admin/cases` | admin passcode | Once a minute per process. |
-| **Run check now** | admin passcode | Always runs. |
-
-The scheduler endpoint answers **503** until `CHECK_TOKEN` is set, and **401** for a wrong
-or missing token; the comparison is constant-time. It never uses the admin passcode — a
-passcode is for people, a token is for a machine.
-
-The queue shows two different times and they answer different questions:
-
-* **Scheduler last ran …** — stored in `app_state`, so it survives a restart and is the
-  same in every replica. This is "is the five-minute rule firing?". It says the scheduler
-  is not configured when `CHECK_TOKEN` is unset.
-* **This page has not run a check yet this session** — the page’s own run, in process
-  memory only.
-
-**Safe to call every five minutes.** Cases are deduped by a unique `open_key`, and each
-reminder is claimed with a conditional `UPDATE … WHERE reminder_x IS NULL`: the row is the
-lock, so a retry landing on the same minute as a manual click cannot both send. A quiet
-interval creates nothing and sends nothing. The same pass deletes resolved cases older
-than 90 days.
-
-### Acknowledgement links
-
-Every booking has two links, one for the driver and one for the passenger, with a 32-byte
-random token. They are minted lazily the first time anyone asks (the dispatch board's
-"Acknowledgement links" disclosure, a case's WhatsApp button, or the links endpoint), so
-booking creation is untouched.
-
-The page at `/ack/<token>` shows **only that booking** — reference, pickup, places,
-vehicle, flight — and never the customer's name, email or phone. The token is the whole
-credential; the link expires 2 hours after pickup.
-
-The driver's page also offers **"I've arrived at the pickup point"**, from 30 minutes
-before pickup (the API refuses earlier, so arrival cannot be claimed a day ahead and the
-15-minute rule cannot be silenced). It names the assigned chauffeur, so the person holding
-the link can see it is for them.
-
-**Reassigning a driver voids the old link.** Changing the driver on the dispatch board
-issues a new token and keeps the old one in `voided_ack_tokens`; the old driver's link says
-*"This trip has been reassigned"* rather than "not valid", and can neither acknowledge nor
-confirm arrival. The new driver starts with no acknowledgement and no arrival time — those
-were facts about the previous driver.
-
-Feedback is triaged **after** the acknowledgement is recorded, so a slow Jev can never
-cost someone their acknowledgement; AMBER/RED feedback raises an `ack` case.
-
-### Reminder emails
-
-Each check rule also emails the people still missing their action:
-
-| When | Who | What | Escalates to a case |
-| --- | --- | --- | --- |
-| T−60 min | driver and passenger, each their own link | "please acknowledge this pickup" | T−45 if either is still missing |
-| T−15 min | driver | "please confirm you have arrived" | at pickup if still unconfirmed |
-
-Only the side that is still outstanding is mailed — nobody who has already acknowledged
-gets nagged. A reminder is sent **once**: the booking carries `reminder_ack_sent_at` and
-`reminder_arrival_sent_at`, and the stamp is written when the email is *dispatched*, even
-if it fails, because retrying a broken Gmail login every five minutes for an hour is the
-duplicate blast the rule exists to prevent. The failure is recorded on that rule's **case**
-(`reminder_state` / `reminder_error`) where staff can see it. A booking with no address on
-file is not stamped, so adding the address later still gets the reminder.
-
-### WhatsApp driver and passenger
-
-Cases with a booking show two buttons, **WhatsApp driver** and **WhatsApp passenger**.
-Each opens `wa.me` with the reference, pickup time and place and **that person's own**
-acknowledgement link in the message box — **staff press Send**. The app never messages
-anyone. The two links are different on purpose: a driver must not be able to acknowledge
-on the passenger's behalf.
-
-The driver's number and email come from the dispatch board (next to the driver's name);
-the passenger's number is the booking's own contact number. A booking missing one shows
-what is missing instead of a dead button.
-
-### Environment variables
-
-| Name | Needed for |
-| --- | --- |
-| `TYPESAFE_API_KEY` | triage (chat, ack feedback, New case). Empty ⇒ see above. |
-| `GMAIL_USER` + `GMAIL_APP_PASSWORD` | **all** outgoing email: the RED-case alert and the acknowledgement reminders. Gmail **App Password**, not the account password. Both empty ⇒ nothing is sent; the case says "not configured" and a reminder is stamped without one. A failed send is shown on the case. |
-| `OWNER_EMAIL` | optional: where the RED-case alert goes, if not `GMAIL_USER` itself. |
-| `APP_BASE_URL` | optional: the origin used in links handed out. Defaults to the request's host, which the ingress sets. |
-
-Secrets are read from the environment only; none is ever in the repo or the browser.
+| Path | What it holds |
+|---|---|
+| `backend/` | the API (application programming interface), the checks, emails, WhatsApp texts, offers and the sync with Power Automate |
+| `frontend/` | the website pages: booking, chat, tracking, dispatch board, case queue, drivers, results |
+| `deploy/aws/` | how the AWS server is set up and kept up to date ([README-aws.md](deploy/aws/README-aws.md), [README-three-way.md](deploy/aws/README-three-way.md)) |
+| `scripts/limo_jev.py` | the Jev triage script the app uses |
+| `docs/triage-and-case-queue.md` | detailed notes on triage, the case queue, acknowledgement links and reminders |
+| `knowledge.json` | the business facts and prices the booking chat answers from |
+| `CLAUDE.md` | instructions for the coding assistant, including the original Substrait deployment |
