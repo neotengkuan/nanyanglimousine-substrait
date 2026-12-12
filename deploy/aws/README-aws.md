@@ -3,9 +3,9 @@
 Moves the Substrait booking app (admin, dispatch board, case queue, tracking, acknowledgement pages) to a
 small server of your own, at `https://book.nanyanglimousine.com`.
 
-**Status of this kit:** the two scripts were run with test input and the settings file was checked for
-errors. Nothing here has been run against a real server yet, so follow the steps in order and stop at the
-first unexpected message.
+**Status (updated 12 December 2026):** live since 1 December 2026 on the Lightsail server `nanyang-app-2gb`.
+The server updates itself from GitHub every 5 minutes (`sync.sh`). The steps below are how it was set up and
+how to set it up again.
 
 ## What is in this folder
 
@@ -21,7 +21,7 @@ first unexpected message.
 
 - No key, passcode or password is pasted into any chat. `set_env.sh` is the only place they are typed.
 - `nanyang-db-export.sql` holds real personal data. It travels laptop → server only, and never to GitHub.
-- Sending goes only to approved test recipients until the prototype is declared live.
+- Email goes out through the mail server named in `app.env`. While Amazon SES is in its sandbox it delivers only to verified addresses.
 
 ## Settings the backend reads
 

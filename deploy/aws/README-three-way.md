@@ -12,10 +12,11 @@ Chat booking form ───┼─► AWS chatbot booking-lead ─► DynamoDB   
                      └─► booking app /api/intake/bookings ─► MySQL           (copy, same ID, chat's total kept)
 ```
 
-**Status:** the mapping has 19 passing tests, the intake route was exercised against a stand-in database
-(401 without the token, 201 on first send, 200 on a repeat, 422 for an unusable booking), and both patch
-scripts were run against the real `main.py` and `booking_lead.py`. Nothing has been run against the live
-servers yet.
+**Status (updated 12 December 2026):** live. Bookings from the Classic site (nanyanglimousine.com) reach
+all three stores; the first live check was booking NL-FXKK6M on 5 December. Since 7 December the dispatch
+board and Dataverse also update each other (statuses, driver, car plate) through two Power Automate flows.
+Before going live, the mapping had 19 passing tests and the intake route was exercised against a stand-in
+database (401 without the token, 201 on first send, 200 on a repeat, 422 for an unusable booking).
 
 ## What changes, by project
 
